@@ -19,6 +19,18 @@ async function patchTrack(storeKey, patch) {
   await chrome.storage.local.set({ track });
 }
 
+// Private (Incognito / InPrivate) windows have their own cookies, so an activation in a normal
+// window says nothing about a private one, and the other way round: each keeps its own record.
+async function recKey(store, tabId) {
+  if (tabId == null) return store.key;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  return tab && tab.incognito ? store.key + '@private' : store.key;
+}
+
+async function getRec(store, tabId) {
+  return (await getAll('track', {}))[await recKey(store, tabId)] || {};
+}
+
 function safeDecode(v) {
   try { return decodeURIComponent(v); } catch (e) { return v; }
 }
@@ -38,13 +50,14 @@ async function cookieState(store, tabId) {
   const result = { state: null, adblock: false };
   if (!store.trackingCookie && !store.adblockCookie && !store.clickRefCookie) return result;
   const storeId = await cookieStoreFor(tabId);
-  const cookies = await chrome.cookies.getAll(storeId ? { domain: store.host, storeId } : { domain: store.host });
+  const domain = store.cookieDomain || store.host;
+  const cookies = await chrome.cookies.getAll(storeId ? { domain, storeId } : { domain });
   if (store.adblockCookie) {
     result.adblock = cookies.some(c => c.name === store.adblockCookie && c.value === 'true');
   }
   // Partnerize-style: the cookie holds a click reference; ours is the one seen on the eStore landing.
   if (store.clickRefCookie) {
-    const rec = (await getAll('track', {}))[store.key] || {};
+    const rec = await getRec(store, tabId);
     // The same cookie can exist on both uniqlo.com and www.uniqlo.com (an old click and the new one), so any match counts.
     const refs = cookies.filter(c => c.name === store.clickRefCookie).map(c => safeDecode(c.value));
     if (refs.length && rec.clickRef) result.state = refs.includes(rec.clickRef) ? 'active' : 'replaced';
@@ -61,15 +74,22 @@ async function cookieState(store, tabId) {
 }
 
 async function computeStatus(store, tabId) {
-  const rec = (await getAll('track', {}))[store.key] || {};
+  await cookieActivation(store, tabId);
+  const rec = await getRec(store, tabId);
   const now = Date.now();
-  const { state: fromCookie, adblock } = await cookieState(store, tabId);
-
-  let state = 'none';
+  const cookie = await cookieState(store, tabId);
+  const adblock = cookie.adblock;
   const act = rec.activatedAt || 0;
   const rep = rec.replacedAt || 0;
+  // Reset (local copy only) can't clear the store's own cookie, so an "ours" cookie is ignored
+  // until you activate again after the reset.
+  const fromCookie = cookie.state === 'active' && rec.resetAt && act < rec.resetAt ? null : cookie.state;
 
-  if (rep && rep > act) {
+  let state = 'none';
+
+  // The store's own cookie naming Aeroplan is the best evidence there is: it beats an earlier
+  // "replaced" guess made from a landing URL.
+  if (rep && rep > act && fromCookie !== 'active') {
     state = 'replaced';
   } else if (fromCookie) {
     state = fromCookie;
@@ -129,11 +149,17 @@ async function paintBadge(tabId, store) {
     await chrome.action.setTitle({ tabId, title: 'Points Helper' });
     return;
   }
-  const { state } = await computeStatus(store, tabId);
+  const status = await computeStatus(store, tabId);
+  const { state } = status;
   let [text, color] = BADGE[state];
   // Amazon can't confirm tracking (no cookie to read), so there "active" only means activated.
   const sure = confirmsTracking(store);
   let title = state === 'active' && !sure ? 'Activated for Aeroplan' : TITLES[state];
+  // POI-48: over 2 hours old, the icon turns amber too.
+  if (isStale(status)) {
+    [text, color] = ['!', '#b26a00'];
+    title = 'Activated over 2 hours ago — activate again before you buy';
+  }
   const issue = tabIssues.get(tabId);
   if (state === 'active' && issue) {
     text = '!';
@@ -185,10 +211,49 @@ async function startInOpenTabs(store) {
 }
 
 async function startActivation(store, returnTo, openerTabId) {
-  await chrome.storage.local.set({ returnTo: { store: store.key, url: cleanReturnUrl(store, returnTo), at: Date.now() } });
   const opener = openerTabId != null ? await chrome.tabs.get(openerTabId).catch(() => null)
     : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
-  await chrome.tabs.create({ url: store.estoreUrl, index: opener ? opener.index + 1 : undefined });
+  const pending = { store: store.key, url: cleanReturnUrl(store, returnTo), at: Date.now(), incognito: !!(opener && opener.incognito) };
+  // The store's tracking cookie as it is now: a real eStore click rewrites it (see cookieActivation).
+  if (store.cookieActivation) pending.cookieBefore = await trackingCookieValue(store, opener && opener.id);
+  await chrome.storage.local.set({ returnTo: pending });
+  const tab = await chrome.tabs.create({ url: store.estoreUrl, index: opener ? opener.index + 1 : undefined });
+  // Remembered for stores that leave no mark on the landing (H&M): a store tab opened
+  // from this eStore tab is the "Shop and earn" click.
+  await chrome.storage.local.set({ returnTo: { ...pending, estoreTabId: tab.id } });
+}
+
+// activateByOpener stores: the store page was opened from the eStore tab Points Helper opened.
+async function openedFromEstore(store, tab) {
+  if (!store.activateByOpener || !tab || tab.openerTabId == null) return false;
+  const pending = await getAll('returnTo', null);
+  return !!(pending && pending.store === store.key && pending.estoreTabId === tab.openerTabId &&
+    Date.now() - pending.at < RETURN_WINDOW);
+}
+
+async function trackingCookieValue(store, tabId) {
+  const storeId = await cookieStoreFor(tabId);
+  const domain = store.cookieDomain || store.host;
+  const cookies = await chrome.cookies.getAll(storeId ? { domain, storeId } : { domain }).catch(() => []);
+  const c = cookies.find(c => c.name === store.trackingCookie.name);
+  return c ? safeDecode(c.value) : null;
+}
+
+// cookieActivation stores (Well.ca): the landing keeps no mark, but a real eStore click rewrites the
+// store's tracking cookie. A new value naming Aeroplan since Activate was pressed is the activation;
+// a visit you typed yourself leaves the cookie as it was.
+async function cookieActivation(store, tabId) {
+  if (!store.cookieActivation) return;
+  const pending = await getAll('returnTo', null);
+  if (!pending || pending.store !== store.key || Date.now() - pending.at > RETURN_WINDOW) return;
+  const key = await recKey(store, tabId);
+  if (!!pending.incognito !== (key !== store.key)) return;
+  const rec = (await getAll('track', {}))[key] || {};
+  if (rec.activatedAt && rec.activatedAt >= pending.at) return;
+  const now = await trackingCookieValue(store, tabId);
+  if (now && now !== pending.cookieBefore && now.includes(store.trackingCookie.ours)) {
+    await patchTrack(key, { activatedAt: Date.now() });
+  }
 }
 
 // The grey icon with an amber dot: "click me here to allow this store".
@@ -242,6 +307,12 @@ async function syncOptionalStores() {
 // After an update or reload, open store tabs need a refresh to get the new page script
 // (same as Amazon and Walmart). Restarting it in place could collide with the old one.
 chrome.runtime.onInstalled.addListener(syncOptionalStores);
+
+// POI-52: on a fresh install, a welcome page offers every store in one click.
+// Not on updates or reloads: those never open a tab by themselves.
+chrome.runtime.onInstalled.addListener(details => {
+  if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
+});
 chrome.runtime.onStartup.addListener(syncOptionalStores);
 chrome.permissions.onRemoved.addListener(syncOptionalStores);
 
@@ -267,7 +338,7 @@ chrome.permissions.onAdded.addListener(async added => {
 // carries that tag. Going back to it unchanged would replace the eStore's tracking, so drop those params.
 const TRACKING_PARAMS = ['linkCode', 'linkId', 'camp', 'creative', 'ascsubtag', 'ref', 'ref_',
   'gclid', 'gbraid', 'wbraid', 'gad_source', 'fbclid', 'msclkid', 'irclickid', 'clickref', 'hydadcr', 'mcid',
-  'irgwc', 'afsrc', 'acmp', 'cmp'];
+  'irgwc', 'afsrc', 'acmp', 'cmp', 'clickid', 'siteID', 'tid', 'afid', 'awc', 'sv1', 'sv_campaign_id'];
 function cleanReturnUrl(store, href) {
   if (!href) return null;
   let url;
@@ -286,7 +357,8 @@ async function maybeReturn(tabId, store) {
     await chrome.storage.local.remove('returnTo');
     return;
   }
-  const rec = (await getAll('track', {}))[store.key] || {};
+  await cookieActivation(store, tabId);
+  const rec = await getRec(store, tabId);
   if (!rec.activatedAt || rec.activatedAt < pending.at) return;
 
   await chrome.storage.local.remove('returnTo');
@@ -300,7 +372,7 @@ async function maybeReturn(tabId, store) {
     // Tell the page we sent you back to, so the activation card opens there (and only there).
     let path = null;
     try { path = new URL(pending.url).pathname; } catch (e) { /* no path */ }
-    await patchTrack(store.key, { returnedAt: Date.now(), returnedPath: path });
+    await patchTrack(await recKey(store, tabId), { returnedAt: Date.now(), returnedPath: path });
     chrome.tabs.update(tabId, { url: pending.url }).catch(() => {});
   }
 }
@@ -323,16 +395,23 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
 
   if (store && info.url) {
     const aff = affiliateInUrl(store, url);
+    const key = tab.incognito ? store.key + '@private' : store.key;
     if (aff === 'ours') {
       const patch = { activatedAt: Date.now() };
       if (store.clickRefParam && url.searchParams.get(store.clickRefParam)) patch.clickRef = url.searchParams.get(store.clickRefParam);
-      await patchTrack(store.key, patch);
+      await patchTrack(key, patch);
     }
     else if (aff === 'other') {
       // The store can rewrite the landing URL and drop utm_source but keep our clickref: that's still ours.
       const ref = store.clickRefParam && url.searchParams.get(store.clickRefParam);
-      const rec = (await getAll('track', {}))[store.key] || {};
-      if (!(ref && ref === rec.clickRef)) await patchTrack(store.key, { replacedAt: Date.now() });
+      const rec = (await getAll('track', {}))[key] || {};
+      if (!(ref && ref === rec.clickRef)) await patchTrack(key, { replacedAt: Date.now() });
+    }
+    else if (await openedFromEstore(store, tab)) {
+      const rec = (await getAll('track', {}))[key] || {};
+      const pending = await getAll('returnTo', null);
+      // Once per click: later pages in the same tab aren't new activations.
+      if (!rec.activatedAt || rec.activatedAt < pending.at) await patchTrack(key, { activatedAt: Date.now() });
     }
   }
 
@@ -399,6 +478,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await chrome.storage.local.set({ orders });
       }
       sendResponse({ ok: !!o });
+    } else if (msg.type === 'setOrderNumber' && msg.orderNumber) {
+      // POI-49: typed in the popup for an order logged without one.
+      const orders = await getAll('orders', []);
+      const o = orders.find(x => x.store === msg.store && x.at === msg.at);
+      if (o) {
+        o.orderNumber = String(msg.orderNumber).trim().slice(0, 40);
+        await chrome.storage.local.set({ orders });
+      }
+      sendResponse({ ok: !!o });
     } else if (msg.type === 'orders') {
       sendResponse(await getAll('orders', []));
     } else if (msg.type === 'markArrived') {
@@ -422,20 +510,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       else tabIssues.delete(sender.tab.id);
       await updateBadge(sender.tab.id, store);
       sendResponse({ ok: true });
-    } else if (msg.type === 'greet' && store) {
-      // First landing on this store since Chrome started? (storage.session clears on restart)
-      const greeted = (await chrome.storage.session.get('greeted')).greeted || {};
-      const first = !greeted[store.key];
-      if (first) {
-        greeted[store.key] = Date.now();
-        await chrome.storage.session.set({ greeted });
-      }
-      sendResponse({ first });
     } else if (msg.type === 'resetTracking' && store) {
-      await patchTrack(store.key, { activatedAt: null, replacedAt: null, clickRef: null });
-      const greeted = (await chrome.storage.session.get('greeted')).greeted || {};
-      delete greeted[store.key];
-      await chrome.storage.session.set({ greeted });
+      await patchTrack(store.key, { activatedAt: null, replacedAt: null, clickRef: null, resetAt: Date.now() });
+      await patchTrack(store.key + '@private', { activatedAt: null, replacedAt: null, clickRef: null, resetAt: Date.now() });
+      // Also forget an Activate click still waiting for the eStore, or it shows as "didn't come back".
+      const pending = await getAll('returnTo', null);
+      if (pending && pending.store === store.key) await chrome.storage.local.remove('returnTo');
+      // Tells open store tabs they may prompt to activate again.
+      await chrome.storage.session.set({ resetAt: Date.now() });
       sendResponse({ ok: true });
     } else {
       sendResponse(null);

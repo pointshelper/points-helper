@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome to Points Helper</title>
+  <style>
+    :root { --ink: #111; --muted: #6b7280; --faint: #9aa0a6; --line: #eceef0; --bg: #f6f7f8; --brand: #0F6E56; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 560px; margin: 48px auto; padding: 0 16px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+    header img { width: 40px; height: 40px; }
+    header b { display: block; font-size: 18px; font-weight: 600; }
+    header span { font-size: 13px; color: var(--muted); }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+    h1 { font-size: 22px; line-height: 1.3; margin: 0 0 8px; font-weight: 600; }
+    p { margin: 0 0 12px; color: #333; }
+    .stores { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 4px; padding: 0; list-style: none; }
+    .stores li { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); }
+    .stores li.on { background: #E1F5EE; border-color: #cbe9dd; color: #085041; }
+    .btn { display: block; width: 100%; margin-top: 20px; padding: 12px; border-radius: 10px; border: 1px solid var(--brand);
+      background: var(--brand); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: #0b5a46; }
+    .btn[hidden] { display: none; }
+    .link { display: block; margin: 12px auto 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+    .link:hover { color: var(--ink); }
+    .note { margin-top: 16px; padding: 12px 14px; border-radius: 10px; background: var(--bg); font-size: 13px; color: #444; }
+    .done { margin-top: 20px; padding: 14px; border-radius: 10px; background: #E1F5EE; color: #085041; font-size: 14px; }
+    .done[hidden], .later[hidden] { display: none; }
+    .later { margin-top: 20px; padding: 14px; border-radius: 10px; background: var(--bg); color: #444; font-size: 14px; }
+    ol { margin: 8px 0 0; padding-left: 20px; }
+    li { margin: 4px 0; }
+    footer { margin-top: 16px; font-size: 12px; color: var(--faint); text-align: center; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icons/icon48.png" alt="">
+      <div><b>Points Helper</b><span>For the Aeroplan eStore</span></div>
+    </header>
+    <div class="card">
+      <h1>One click to cover every store</h1>
+      <p>Points Helper checks that your Aeroplan eStore points will track, and warns you before you buy something that won’t earn.</p>
+      <p>It already works on Amazon.ca and Walmart.ca. Allow the other stores once and it shows up on each of them by itself:</p>
+      <ul class="stores" id="stores"></ul>
+      <button class="btn" id="allow">Allow all stores</button>
+      <button class="link" id="skip">Not now, I’ll allow stores one at a time</button>
+      <div class="note" id="privacy">Your browser asks once, and lists exactly these stores’ sites. Points Helper never sees other websites, and it sends nothing anywhere.</div>
+      <div class="done" id="done" hidden>
+        <b>All set.</b> Next time you shop:
+        <ol>
+          <li>Go to the store. Points Helper’s card shows up.</li>
+          <li>Click <b>Activate on the eStore</b>, then “Shop and earn” on the eStore page.</li>
+          <li>You come back to the store, activated. The card warns you about anything that won’t earn.</li>
+        </ol>
+        <p style="margin:10px 0 0;color:inherit">You can close this tab.</p>
+      </div>
+      <div class="later" id="later" hidden>
+        No problem. On a store that’s still off, the Points Helper icon shows a small amber dot: click it to allow that store, or all of them, any time.
+      </div>
+    </div>
+    <footer>Not affiliated with Aeroplan</footer>
+  </main>
+  <script src="stores.js"></script>
+  <script src="welcome.js"></script>
+</body>
+</html>

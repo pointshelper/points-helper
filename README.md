@@ -25,13 +25,13 @@ No GitHub account? Email **pointshelper.support@gmail.com** or use the Feedback 
 ## Privacy
 
 - It only runs on the stores it supports. Chrome doesn't let it see any other site.
-- Stores other than Amazon.ca and Walmart.ca are optional: your browser asks you to allow each one the first time you use it.
+- Stores other than Amazon.ca and Walmart.ca are optional: your browser asks before it allows them, either all at once from the welcome page or the popup's "Allow all stores", or one at a time the first time you use each.
 - Everything it saves (activation times, your order log, points you mark as arrived) stays in your browser.
 - It sends nothing anywhere: no accounts, no analytics, no servers.
 - It never changes links or tracking. It only reads them to tell you whether points will track.
 
 ## The code
 
-The [`extension`](extension) folder has the code for the version on the Chrome Web Store (0.1.4), so you can check what it does. It's shared for transparency, not as open source.
+The [`extension`](extension) folder has the code for the version on the Chrome Web Store (0.1.5), so you can check what it does. It's shared for transparency, not as open source.
 
 Not affiliated with Aeroplan or Air Canada.

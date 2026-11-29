@@ -9,6 +9,26 @@ const FEEDBACK_URL = '';
 // Used when there's no form: opens an email with the same details in the body.
 const FEEDBACK_EMAIL = 'pointshelper.support@gmail.com';
 
+// POI-37: stores marked beta: true haven't had a real order confirm them yet (points arrived and
+// the confirmation page checked). They work like any store, with a "Beta" tag and this report link.
+// Asks only what's needed to confirm the store; nothing is sent unless you send the email yourself.
+function betaReportUrl(store) {
+  const v = chrome.runtime.getManifest().version;
+  if (FEEDBACK_URL) {
+    const url = new URL(FEEDBACK_URL);
+    url.searchParams.set('version', v);
+    url.searchParams.set('store', store.name);
+    url.searchParams.set('topic', 'beta store');
+    return url.toString();
+  }
+  const subject = 'How it went at ' + store.name + ' (Points Helper v' + v + ')';
+  const body = 'Did the points arrive? (yes / not yet / no)\n\n\n' +
+    '“Processing” on the eStore order history counts too.\n\n' +
+    'If you can, attach a screenshot of the order confirmation page, with your name, address and order number covered.\n\n' +
+    '— Version ' + v + ' · ' + store.name;
+  return 'mailto:' + FEEDBACK_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+}
+
 const STORES = {
   amazon: {
     key: 'amazon',
@@ -58,6 +78,9 @@ const STORES = {
       /amazon devices|\becho\b|alexa|fire tv|fire tablets?|kindle|\bring\b|\beero\b|cloud cam/i
     ],
     orderNumber: /\b(\d{3}-\d{7}-\d{7})\b/,
+    // POI-49: Your Orders › Order details (…order-details?orderID=702-…) fills in a number the
+    // confirmation page didn't show in time. (purchaseId on the thank-you page is not the order number.)
+    orderDetail: /order-details\b[^#]*[?&]orderI[Dd]=(\d{3}-\d{7}-\d{7})/,
     rules: [
       'Most departments earn. Grocery, gift cards and Coach products don’t.',
       'Only items added to the cart after activating earn points.',
@@ -105,6 +128,7 @@ const STORES = {
     key: 'uniqlo',
     name: 'Uniqlo',
     host: 'uniqlo.com',
+    beta: true,
     // Optional site access (POI-36): Chrome asks the first time you use this store,
     // so adding it never turns the extension off for anyone.
     optional: true,
@@ -153,6 +177,7 @@ const STORES = {
     key: 'lego',
     name: 'LEGO',
     host: 'lego.com',
+    beta: true,
     site: 'LEGO.com',
     estoreUrl: ESTORE + '/affiliate-details/lego',
     optional: true,
@@ -211,6 +236,7 @@ const STORES = {
     key: 'marriott',
     name: 'Marriott',
     host: 'marriott.com',
+    beta: true,
     site: 'Marriott.com',
     estoreUrl: ESTORE + '/affiliate-details/marriott_international',
     optional: true,
@@ -253,6 +279,7 @@ const STORES = {
     key: 'bestbuy',
     name: 'Best Buy',
     host: 'bestbuy.ca',
+    beta: true,
     site: 'BestBuy.ca',
     estoreUrl: ESTORE + '/affiliate-details/best_buy',
     optional: true,
@@ -310,6 +337,7 @@ const STORES = {
     key: 'decathlon',
     name: 'Decathlon',
     host: 'decathlon.ca',
+    beta: true,
     estoreUrl: ESTORE + '/affiliate-details/decathlon',
     optional: true,
     origins: ['https://*.decathlon.ca/*'],
@@ -339,8 +367,360 @@ const STORES = {
       'Accept cookies on Decathlon’s banner: declining them stops the points.',
       'Finish buying in the same session you started from the eStore.'
     ]
+  },
+
+  // ---- 0.1.5 stores (POI-37 beta). eStore rules and landings checked 2026-11-28. ----
+
+  // Awin (Aeroplan's awinaffid 275969), POI-20. Lands on /ca/?cid=…Aeroplan+Inc.…&sv_campaign_id=275969&awc=18530_…
+  // awin_awc holds the latest Awin click (the same awc as the landing) on www. and shop.samsung.com.
+  samsung: {
+    key: 'samsung',
+    name: 'Samsung',
+    host: 'samsung.com',
+    site: 'Samsung.com',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/samsung',
+    optional: true,
+    origins: ['https://*.samsung.com/*'],
+    matches: ['https://www.samsung.com/ca/*', 'https://shop.samsung.com/ca/*'],
+    // Samsung names the affiliate in its own campaign code, in the landing URL (cid) and in the
+    // awin_cid cookie: ca_paid_affiliate_awin_…_Aeroplan Inc._… (checked 2026-11-28).
+    ourParam: 'cid',
+    ourMatch: /aeroplan/i,
+    otherParams: [],
+    otherMatch: { param: 'cid', re: /affiliate/i },
+    trackingCookie: { name: 'awin_cid', ours: 'Aeroplan', other: /affiliate/i },
+    clickRefParam: 'awc',
+    clickRefCookie: 'awin_awc',
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      confirm: /order-?confirm|thank-?you|\/confirmation|\/order-?complete/i,
+      checkout: /^\/ca\/checkout/,
+      cart: /^\/ca\/cart/,
+      // Product pages are /ca/<category>/<type>/<product>/ and phones' /…/buy/.
+      product: /^\/ca\/[^/]+\/[^/]+\/[^/]+\/?$|\/buy\/?$/
+    },
+    // Memory cards, SSDs and USB drives all live under /ca/memory-storage/ (checked 2026-11-28).
+    excludedPaths: [
+      ['Memory cards, SSDs and USB drives', /^\/ca\/memory-storage\//]
+    ],
+    breadcrumbs: ['nav.breadcrumb', 'nav[aria-label*="breadcrumb" i]'],
+    excluded: [
+      ['Memory and storage', /memory\s*&\s*storage/i],
+      ['Gift cards', /gift cards?/i]
+    ],
+    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([A-Z0-9][A-Z0-9-]{6,})/i,
+    creditNote: 'The eStore says points can take a few days to show up.',
+    rules: [
+      'Memory cards, SSDs, USB drives and RAM don’t earn, and neither do app installs.',
+      'Employee (EPP) and other members-only discount orders don’t earn.',
+      'Accept Samsung’s cookies, and finish buying in the same session.',
+      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”.'
+    ]
+  },
+
+  // Gap Inc. on Impact. Lands on /?clickid=…&tid=goafca3010858&siteID=gocacid660841&irgwc=1 (POI-16).
+  // tid ends in the eStore's Gap Inc. partner code (3010858, same for Old Navy: onafca3010858),
+  // and the PARTNER cookie keeps it, so tracking can be checked.
+  gap: {
+    key: 'gap',
+    name: 'Gap',
+    host: 'gapcanada.ca',
+    hostMatch: /^(www|secure-www)\.gapcanada\.ca$/,
+    site: 'GapCanada.ca',
+    homeUrl: 'https://www.gapcanada.ca/',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/gap',
+    optional: true,
+    origins: ['https://*.gapcanada.ca/*'],
+    matches: ['https://www.gapcanada.ca/*', 'https://secure-www.gapcanada.ca/*'],
+    ourParam: 'tid',
+    ourValue: 'goafca3010858',
+    ourMatch: /afca3010858$/,
+    otherParams: ['clickid', 'irclickid'],
+    otherMatch: { param: 'tid', re: /af/i },
+    trackingCookie: { name: 'PARTNER', ours: 'afca3010858', other: /\|\|\|[a-z]{2}af/i },
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      confirm: /order-?confirm|thank-?you|\/confirmation/i,
+      checkout: /\/checkout/,
+      cart: /\/shopping-bag/,
+      product: /\/browse\/product\.do/
+    },
+    breadcrumbs: ['nav[aria-label*="breadcrumb" i]'],
+    // Collaborations the eStore excludes: matched on the product name and breadcrumb.
+    excludedTitles: [
+      ['Dapper Dan collaboration items', /dapper\s*dan/i],
+      ['LoveShackFancy products', /loveshack\s*fancy/i],
+      ['Hill City products', /hill\s*city/i],
+      // The gift card page has no breadcrumb, only its name ("Gap Canada Gift Card", eGift Cards).
+      ['Gift cards', /\be?-?gift\s*cards?\b/i]
+    ],
+    excluded: [
+      ['Gift cards', /gift cards?/i]
+    ],
+    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([A-Z0-9][A-Z0-9-]{5,})/i,
+    creditNote: 'The eStore says points can take 6–8 weeks to show up.',
+    rules: [
+      'Gift cards, the Dapper Dan collaboration, LoveShackFancy and Hill City don’t earn.',
+      'The part of an order paid with Gap Good Rewards points doesn’t earn.',
+      'Accept Gap’s cookies, and finish buying in the same session you started from the eStore.'
+    ]
+  },
+
+  // Same setup as Gap (POI-17): /?clickid=…&tid=onafca3010858&siteID=oncacid660846&irgwc=1.
+  oldnavy: {
+    key: 'oldnavy',
+    name: 'Old Navy',
+    host: 'oldnavy.gapcanada.ca',
+    hostMatch: /^(secure-)?oldnavy\.gapcanada\.ca$/,
+    // Gap Inc. keeps one set of cookies for all its stores.
+    cookieDomain: 'gapcanada.ca',
+    site: 'OldNavy.ca',
+    homeUrl: 'https://oldnavy.gapcanada.ca/',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/old_navy',
+    optional: true,
+    origins: ['https://*.gapcanada.ca/*'],
+    matches: ['https://oldnavy.gapcanada.ca/*', 'https://secure-oldnavy.gapcanada.ca/*'],
+    ourParam: 'tid',
+    ourValue: 'onafca3010858',
+    ourMatch: /afca3010858$/,
+    otherParams: ['clickid', 'irclickid'],
+    otherMatch: { param: 'tid', re: /af/i },
+    trackingCookie: { name: 'PARTNER', ours: 'afca3010858', other: /\|\|\|[a-z]{2}af/i },
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      confirm: /order-?confirm|thank-?you|\/confirmation/i,
+      checkout: /\/checkout/,
+      cart: /\/shopping-bag/,
+      product: /\/browse\/product\.do/
+    },
+    breadcrumbs: ['nav[aria-label*="breadcrumb" i]'],
+    // Same as Gap: the gift card page has no breadcrumb, only its name.
+    excludedTitles: [
+      ['Gift cards', /\be?-?gift\s*cards?\b/i]
+    ],
+    excluded: [
+      ['Gift cards', /gift cards?/i]
+    ],
+    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([A-Z0-9][A-Z0-9-]{5,})/i,
+    creditNote: 'The eStore says points can take 6–8 weeks to show up.',
+    rules: [
+      'Everything earns except gift cards.',
+      'The part of an order paid with Navyist Rewards points doesn’t earn.',
+      'Accept Old Navy’s cookies, and finish buying in the same session you started from the eStore.'
+    ]
+  },
+
+  // Impact (POI-9). Lands on /ca/store?afid=p239|58665&cid=aos-ca-aff-points-58665-Aeroplan (Air Canada);
+  // the s_afc cookie keeps afid, so tracking can be checked.
+  apple: {
+    key: 'apple',
+    name: 'Apple',
+    host: 'apple.com',
+    // Only the store, not support.apple.com, developer.apple.com and the like.
+    hostMatch: /^(www|[a-z0-9-]+\.store)\.apple\.com$/,
+    site: 'Apple.com',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/apple',
+    optional: true,
+    origins: ['https://*.apple.com/*'],
+    matches: ['https://www.apple.com/ca/*', 'https://*.store.apple.com/ca/*'],
+    ourParam: 'afid',
+    ourValue: 'p239|58665',
+    ourMatch: /\|58665$/,
+    otherParams: ['afid'],
+    trackingCookie: { name: 's_afc', ours: '58665', other: /\|/ },
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      confirm: /\/checkout\/thank-?you|\/order\/thank-?you|thank-?you|order-?confirm/i,
+      checkout: /\/shop\/checkout/,
+      cart: /\/shop\/bag/,
+      product: /\/shop\/(buy-[a-z]+|product|goto\/buy_[a-z]+|vision|gift-?cards|goto\/giftcards)\b/
+    },
+    // Models the eStore excludes, by their product page address (checked 2026-11-28).
+    // A third entry is the whole message, for pages where only some versions are excluded.
+    excludedPaths: [
+      ['MacBook Pro PROLED XDR', /\/buy-mac\/macbook-pro-proled-xdr/],
+      ['MacBook Pro', /\/buy-mac\/macbook-pro\/?$/, 'The 14-inch MacBook Pro (M6) doesn’t earn Aeroplan points at Apple. Other MacBook Pro models do.'],
+      ['iMacs', /\/buy-mac\/imac\b/],
+      ['Mac Studio', /\/buy-mac\/mac-studio\b/],
+      ['MacBook Neo', /\/buy-mac\/macbook-neo\b/],
+      ['Studio Displays', /\/buy-mac\/studio-display/],
+      ['Pro Display XDR', /pro-display-xdr/],
+      ['iPad mini', /\/buy-ipad\/ipad-mini\b/],
+      ['iPhone Duo', /\/buy-iphone\/iphone-duo\b/],
+      ['iPhone 18 Pro and Pro Max', /\/buy-iphone\/iphone-18-pro\b/],
+      ['Apple TV 4K', /\/apple-tv-4k\b/],
+      ['Apple HomeView', /\/apple-homeview\b/],
+      ['Apple Vision Pro and its accessories', /\/(buy-vision|goto\/buy_vision|vision\/accessories|goto\/vision)\b/],
+      ['Gift cards', /\/(gift-?cards|goto\/giftcards)\b/]
+    ],
+    breadcrumbs: [],
+    excluded: [],
+    // Shown on the bag and checkout: the eStore can't see past orders, and neither can Points Helper.
+    cartNote: 'Apple’s lifetime limits: more than 6 of the same iPhone, Mac, iPad, Watch, Vision, Apple TV or HomePod model, ' +
+      'or 10 AirPods, across all your Apple orders, voids the points on this whole order.',
+    orderNumber: /\b(W\d{9,11})\b/,
+    orderDetail: /\/order\/(?:detail|guest)\/[^/]+\/(W\d{9,11})/,
+    creditNote: 'The eStore says points can take 6–8 weeks to show up.',
+    rules: [
+      'Some models don’t earn: iMac, Mac Studio, MacBook Neo, 14-inch MacBook Pro (M6), Studio Displays, iPad mini, iPhone Duo, iPhone 18 Pro and Pro Max, Apple TV 4K, HomeView and Vision Pro.',
+      'Going over Apple’s lifetime limit for a model (6 per iPhone, Mac, iPad or Watch model; 10 AirPods) voids the points on the whole order.',
+      'Gift cards, monthly AppleCare+, shipping and the Government or Military stores don’t earn.',
+      'Accept Apple’s cookies, and finish buying in the same session you started from the eStore.'
+    ]
+  },
+
+  // Rakuten (POI-18). H&M drops the landing's address details and keeps no cookie a page can read,
+  // so the extension counts the visit only when it opened the eStore for you (activateByOpener).
+  hm: {
+    key: 'hm',
+    name: 'H&M',
+    host: 'hm.com',
+    site: 'HM.com',
+    homeUrl: 'https://www2.hm.com/en_ca/index.html',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/hm',
+    optional: true,
+    origins: ['https://*.hm.com/*'],
+    matches: ['https://www2.hm.com/en_ca/*'],
+    ourParam: 'ranEAID',
+    ourValue: 'wdmEtJMuL1w',
+    otherParams: ['ranEAID', 'ranSiteID'],
+    activateByOpener: true,
+    trackingCookie: null,
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      confirm: /order-?confirm|thank-?you|\/confirmation/i,
+      checkout: /\/checkout/,
+      cart: /\/cart\b/,
+      product: /\/productpage\./
+    },
+    excludedPaths: [
+      ['Gift cards', /\/gift-?card/]
+    ],
+    breadcrumbs: ['nav[aria-label*="breadcrumb" i]'],
+    excluded: [
+      ['Gift cards', /gift cards?/i]
+    ],
+    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([0-9][0-9-]{6,})/i,
+    creditNote: 'The eStore says points can take 6–8 weeks to show up.',
+    rules: [
+      'Everything earns except gift cards.',
+      'Start from Points Helper’s Activate button: it’s how Points Helper knows you came from the eStore.',
+      'Ad blockers can block the eStore link: click “Proceed”, or pause yours before you click “Shop and earn”.',
+      'Accept H&M’s cookies, and finish buying in the same session.'
+    ]
+  },
+
+  // Rakuten (POI-5). Lands on /?utm_source=Aeroplan+eStore&utm_medium=affiliate&ranMID=53166&ranEAID=wdmEtJMuL1w&ranSiteID=…
+  // The rmStoreGateway cookie keeps the click: "amid:53166|…|atrv:wdmEtJMuL1w-…".
+  wellca: {
+    key: 'wellca',
+    name: 'Well.ca',
+    host: 'well.ca',
+    site: 'Well.ca',
+    homeUrl: 'https://well.ca/',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/wellca',
+    optional: true,
+    origins: ['https://*.well.ca/*'],
+    matches: ['https://well.ca/*', 'https://*.well.ca/*'],
+    ourParam: 'ranEAID',
+    ourValue: 'wdmEtJMuL1w',
+    otherParams: ['ranEAID', 'ranSiteID'],
+    // The landing's ranEAID didn't reach the extension when tested (2026-11-28). A real eStore
+    // click rewrites rmStoreGateway, so a new Aeroplan value since Activate counts as the activation.
+    cookieActivation: true,
+    trackingCookie: { name: 'rmStoreGateway', ours: 'wdmEtJMuL1w', other: /atrv:/ },
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      confirm: /checkout_?success|order-?confirm|thank-?you|\/confirmation/i,
+      checkout: /\/checkout/,
+      cart: /\/shopping_cart/,
+      product: /^\/products\//
+    },
+    excludedPaths: [
+      ['Gift cards', /^\/giftcard/]
+    ],
+    breadcrumbs: ['nav[aria-label*="breadcrumb" i]', '[class*="breadcrumb" i]'],
+    excluded: [
+      ['Gift cards', /gift cards?/i]
+    ],
+    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([0-9][0-9-]{5,})/i,
+    creditNote: 'The eStore says points can take 6–8 weeks to show up.',
+    rules: [
+      'Everything earns except gift cards.',
+      'Ad blockers can block the eStore link: click “Proceed”, or pause yours before you click “Shop and earn”.',
+      'Accept Well.ca’s cookies, and finish buying in the same session.'
+    ]
   }
 };
+
+// POI-46: the eStore says declining a store's cookies means no points. Which cookie choice matters,
+// per store (checked 2026-11-28): OneTrust group, Didomi vendor, or LEGO's own setting.
+const CONSENT = {
+  marriott: { type: 'onetrust', group: '4' },
+  bestbuy: { type: 'onetrust', group: 'C0004' },
+  uniqlo: { type: 'onetrust', group: 'C0004' },
+  gap: { type: 'onetrust', group: 'C0004' },
+  oldnavy: { type: 'onetrust', group: 'C0004' },
+  decathlon: { type: 'didomi', vendor: /^c:impactrad/ },
+  lego: { type: 'lego', key: 'thirdparty' }
+};
+
+// 'ok' | 'declined' | 'pending' (no choice yet, and off until you accept) | null (can't tell).
+// Reads only the store's own consent cookie, in the page; nothing is sent anywhere.
+function consentState(storeKey, cookieString) {
+  const rule = CONSENT[storeKey];
+  if (!rule) return null;
+  const jar = {};
+  for (const part of (cookieString || '').split('; ')) {
+    const i = part.indexOf('=');
+    if (i > 0) {
+      try { jar[part.slice(0, i)] = decodeURIComponent(part.slice(i + 1)); } catch (e) { jar[part.slice(0, i)] = part.slice(i + 1); }
+    }
+  }
+  if (rule.type === 'onetrust') {
+    const c = jar.OptanonConsent;
+    if (!c) return null;
+    const m = c.match(/(?:^|&)groups=([^&]*)/);
+    const g = m && m[1].split(',').map(x => x.split(':')).find(([id]) => id === rule.group);
+    if (!g) return null;
+    if (g[1] === '1') return 'ok';
+    return jar.OptanonAlertBoxClosed ? 'declined' : 'pending';
+  }
+  if (rule.type === 'didomi') {
+    if (!jar.didomi_token) return 'pending';
+    let t = null;
+    try { t = JSON.parse(atob(jar.didomi_token.replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { return null; }
+    const v = t.vendors || {};
+    if ((v.enabled || []).some(id => rule.vendor.test(id))) return 'ok';
+    if ((v.disabled || []).some(id => rule.vendor.test(id))) return 'declined';
+    return null;
+  }
+  if (rule.type === 'lego') {
+    if (!jar.LEGO_COOKIE_SETTINGS) return 'pending';
+    let s = null;
+    try { s = JSON.parse(jar.LEGO_COOKIE_SETTINGS); } catch (e) { return null; }
+    const p = (s.preferences || []).find(x => x.key === rule.key);
+    return p ? (p.value ? 'ok' : 'declined') : null;
+  }
+  return null;
+}
+
+// Global Privacy Control (Brave turns it on) can switch advertising cookies off by itself.
+function gpcOn(cookieString) {
+  return /OptanonConsent=[^;]*isGpcEnabled%3D1|OptanonConsent=[^;]*isGpcEnabled=1/.test(cookieString || '');
+}
 
 // Whether the extension can read the store's own record of the eStore click (a cookie).
 // Amazon keeps it on its servers, so there "active" only means you activated: say "Activated", not "Tracked".
@@ -370,8 +750,11 @@ async function hasAccess(store) {
   return chrome.permissions.contains({ origins: store.origins }).catch(() => false);
 }
 
+// Stores that share a domain (Gap and Old Navy on gapcanada.ca) say exactly which hosts are theirs.
 function storeForHost(hostname) {
-  return Object.values(STORES).find(s => hostname === s.host || hostname.endsWith('.' + s.host)) || null;
+  const all = Object.values(STORES);
+  return all.find(s => s.hostMatch && s.hostMatch.test(hostname)) ||
+    all.find(s => !s.hostMatch && (hostname === s.host || hostname.endsWith('.' + s.host))) || null;
 }
 
 // 'ours' | 'other' | null, from a landing URL's query string.

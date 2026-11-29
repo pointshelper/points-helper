@@ -9,6 +9,8 @@
   // Set when you hide the pill with ×; it comes back when the status or the problem changes.
   const HIDE_KEY = 'pointsHelperHidden';
   const GREET_OPEN_KEY = 'pointsHelperGreetOpen';
+  // Set when you close the card; it then stays closed in this tab.
+  const PROMPT_CLOSED_KEY = 'pointsHelperPromptClosed';
   const ACT_SHOWN_KEY = 'pointsHelperActivationShown';
   const ACT_OPEN_KEY = 'pointsHelperActivationOpen'; // { path }: the activation card is open on this page
   const ACT_RETURN_KEY = 'pointsHelperReturnShown'; // the return (after activating) the card already opened for
@@ -165,7 +167,14 @@
   function excludedCategory() {
     // Pages that never earn, known from the address alone (LEGO gift cards have no breadcrumb).
     const pathHit = (store.excludedPaths || []).find(([, re]) => re.test(location.pathname));
-    if (pathHit) return pathHit[0] + ' don’t earn Aeroplan points at ' + store.name + '.';
+    if (pathHit) return pathHit[2] || pathHit[0] + ' don’t earn Aeroplan points at ' + store.name + '.';
+    // Excluded collaborations and lines, named in the product title or breadcrumb (Gap).
+    if (store.excludedTitles) {
+      const h1 = document.querySelector('h1');
+      const name = ((h1 ? h1.textContent : '') + ' ' + categoryText(document)).replace(/\s+/g, ' ');
+      const hit = store.excludedTitles.find(([, re]) => re.test(name));
+      if (hit) return hit[0] + ' don’t earn Aeroplan points at ' + store.name + ' (based on the product name).';
+    }
     const brandHit = excludedBrandLabel(brandText(document));
     if (brandHit) {
       return brandHit + ' don’t earn Aeroplan points at ' + store.name + ' (based on the page’s brand).';
@@ -568,17 +577,23 @@
     );
   }
 
-  // Keep looking for a few seconds, since parts of the confirmation page load late.
+  // Keep looking for up to 30 seconds, since parts of the confirmation page load late (POI-49:
+  // Amazon's number sometimes shows up after 9 seconds). The order is saved first, so it's never lost.
   async function logOrder(status, adblock) {
+    const url = location.href; // the store may tidy the address while we wait
+    const send = orderNumber => chrome.runtime.sendMessage({
+      type: 'order', storeKey: store.key, orderNumber, url,
+      state: status.state, activatedAt: status.activatedAt, adblock
+    });
     let orderNumber = orderNumberOnPage();
-    for (let i = 0; !orderNumber && i < 6; i++) {
+    // Saved straight away, so leaving the page early never loses the order.
+    await send(orderNumber);
+    for (let i = 0; !orderNumber && i < 20; i++) {
       await new Promise(r => setTimeout(r, 1500));
       orderNumber = orderNumberOnPage();
     }
-    await chrome.runtime.sendMessage({
-      type: 'order', storeKey: store.key, orderNumber, url: location.href,
-      state: status.state, activatedAt: status.activatedAt, adblock
-    });
+    // Same address: the background fills the number into the order just saved.
+    if (orderNumber) await send(orderNumber).catch(() => {});
     return orderNumber;
   }
 
@@ -614,6 +629,8 @@
     .top { cursor: grab; touch-action: none; }
     .top .x { cursor: pointer; }
     .chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--chip-bg); color: var(--chip-fg); }
+    .beta { margin-left: 6px; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+      background: #EEEDFE; color: #3C3489; vertical-align: 1px; }
     .x { border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: #9aa0a6; padding: 0 2px; }
     .x:hover { color: #111; }
     .hero { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
@@ -636,6 +653,7 @@
     summary { cursor: pointer; color: #6b7280; }
     ul { margin: 6px 0 0; padding-left: 16px; }
     li { margin: 3px 0; }
+    li.key { font-weight: 600; color: #111; }
     .btn { display: block; margin-top: 12px; width: 100%; padding: 9px; border-radius: 8px; border: 1px solid #d9dce0;
       background: #fff; color: #111; font: inherit; font-weight: 500; cursor: pointer; }
     .btn:hover { background: #f6f7f8; }
@@ -692,9 +710,12 @@
     ensureHost();
     // Amazon can't confirm tracking (no cookie to read), so there "active" only means activated.
     const sure = confirmsTracking(store);
-    const onWord = sure ? 'Tracking active' : 'Activated';
-    const [color, stateLabel] = LABEL[status.state];
-    const label = status.state === 'active' && !sure ? 'Activated for Aeroplan' : stateLabel;
+    // POI-48: after 2 hours, amber everywhere (pill, card, toolbar), not just a note in the card.
+    // The pill never says "Tracking active" for an old activation, even next to another problem.
+    const isOld = isStale(status);
+    const onWord = isOld ? 'Activate again' : sure ? 'Tracking active' : 'Activated';
+    const [color, stateLabel] = isOld ? ['#854F0B', 'Aeroplan: activate again before you buy'] : LABEL[status.state];
+    const label = status.state === 'active' && !sure && !isOld ? 'Activated for Aeroplan' : stateLabel;
     const wrap = el('div', { class: 'wrap', style: '--c:' + color });
 
     const warnings = [];
@@ -712,6 +733,14 @@
         el('div', { class: 'more' }, store.orderRisk.message)
       )]);
     }
+    // POI-46: the eStore says declining the store's cookies means no points.
+    if (ctx.consent === 'declined') {
+      warnings.push(['bad', 'You turned off ' + store.name + '’s advertising cookies, so the sale can’t be reported to the eStore and won’t earn points. ' +
+        'Allow them in the store’s cookie settings (usually linked at the bottom of the page), then activate again.' +
+        (ctx.gpc ? ' Your browser’s Global Privacy Control may have turned them off for you.' : '')]);
+    } else if (ctx.consent === 'pending') {
+      warnings.push(['', 'Accept ' + store.name + '’s cookie banner so the sale can be reported to the eStore. Declining its cookies stops the points.']);
+    }
     if (status.state === 'replaced') {
       warnings.push(['bad', 'Another site or extension replaced the Aeroplan tracking. Activate again before you buy.']);
     }
@@ -723,6 +752,10 @@
     }
     if (ctx.excluded) {
       warnings.push(['', ctx.excluded]);
+    }
+    // A store-wide rule worth seeing before paying (Apple's lifetime limits per model).
+    if (store.cartNote && (ctx.page === 'cart' || ctx.page === 'checkout')) {
+      warnings.push(['', store.cartNote]);
     }
     if (ctx.preCart.length) {
       // Same compact layout as the category box: a count, a few short names, then what to do.
@@ -752,6 +785,7 @@
 
     const close = el('button', { class: 'x', title: 'Close', onclick: e => {
       e.stopPropagation();
+      sessionStorage.setItem(PROMPT_CLOSED_KEY, '1');
       expanded = false;
       greeting = false;
       sessionStorage.removeItem(GREET_OPEN_KEY);
@@ -766,6 +800,7 @@
     if (expanded) {
       let look = LOOK[status.state] || LOOK.none;
       if (active && !sure) look = { ...look, chip: 'Activated', head: 'Activated for Aeroplan' };
+      if (stale) look = { bg: '#FAEEDA', fg: '#633806', chip: 'Check', badge: '!', head: 'Probably still earning' };
       let sub = status.state === 'replaced' ? 'Activate again before you buy.'
         : status.activatedAt && status.state !== 'none' ? 'Activated ' + ago(status.activatedAt)
         : 'Earn Aeroplan points on eligible items';
@@ -774,7 +809,11 @@
         const onNote = (sure ? 'Tracking is on · activated ' : 'Activated ') + ago(status.activatedAt);
         const bad = { bg: '#FCEBEB', fg: '#791F1F', badge: '!' };
         const warn = { bg: '#FAEEDA', fg: '#633806', badge: '!' };
-        if (ctx.preCart.length) {
+        if (ctx.consent === 'declined') {
+          look = { ...bad, head: 'Cookies declined: no points' };
+          // Not "Tracking is on": with the cookies off, the sale can't be reported.
+          sub = 'Activated ' + ago(status.activatedAt);
+        } else if (ctx.preCart.length) {
           look = { ...bad, head: 'Some cart items won’t earn' };
           sub = onNote;
         } else if (cc && cc.excluded.length) {
@@ -789,7 +828,8 @@
       wrap.append(el('div', { class: 'panel', style: '--chip-bg:' + look.bg + ';--chip-fg:' + look.fg },
         // The card's top row is a drag handle too: on pages with no pill (home, search) it's the only one.
         el('div', { class: 'top', onpointerdown: e => { if (!e.target.closest('.x')) startDrag(e, wrap); } },
-          el('span', { class: 'where' }, store.site || store.host[0].toUpperCase() + store.host.slice(1)),
+          el('span', { class: 'where' }, store.site || store.host[0].toUpperCase() + store.host.slice(1),
+            store.beta ? el('span', { class: 'beta', title: 'No one has confirmed an order here yet' }, 'Beta') : null),
           close
         ),
         el('div', { class: 'hero' },
@@ -822,13 +862,21 @@
             : 'All ' + cc.total + ' cart item' + (cc.total > 1 ? 's are' : ' is') + ' in categories that earn.')
           : null,
         ctx.orderLogged ? el('div', { class: 'ok' },
-          ctx.orderLogged.pending ? 'Saving your order…'
+          ctx.orderLogged.pending ? 'Order saved to your log. Looking for the order number…'
           : ctx.orderLogged.num ? 'Order ' + ctx.orderLogged.num + ' saved to your log.'
           : 'Order saved to your log. ' + (store.noNumberHint || 'Add the order number from your order email.')) : null,
+        // POI-37: one real order confirms a beta store. Ask most clearly right after ordering.
+        store.beta ? el('div', { class: 'small' },
+          ctx.orderLogged
+            ? 'You can help confirm ' + store.name + ': once the points show up (or show as processing on the eStore), '
+            : 'Beta: no one has confirmed an order at ' + store.name + ' yet. Ordered here? ',
+          el('a', { href: betaReportUrl(store), title: 'Opens an email to ' + FEEDBACK_EMAIL }, ctx.orderLogged ? 'report how it went' : 'Report how it went'),
+          ctx.orderLogged ? '.' : '') : null,
         // POI-44: the card is redrawn every few seconds on the cart page; keep this open if you opened it.
         el('details', { ...(rulesOpen ? { open: '' } : {}), ontoggle: e => { rulesOpen = e.currentTarget.open; } },
           el('summary', {}, 'What counts'),
-          el('ul', {}, store.rules.map(r => el('li', {}, r)))
+          // Cookies and ad blockers are what you can fix yourself, so those rules stand out.
+          el('ul', {}, store.rules.map(r => el('li', /cookie|ad blocker/i.test(r) ? { class: 'key' } : {}, r)))
         ),
         el('button', { class: 'btn' + (active && !stale ? '' : ' primary'), onclick: activate },
           active ? 'Activate again' : 'Activate on the eStore'),
@@ -843,6 +891,9 @@
       let pillColor = color;
       if (ctx.orderRisk.length) {
         text = (active ? onWord : label) + ' · ' + store.orderRisk.pill;
+        pillColor = '#c62828';
+      } else if (ctx.consent === 'declined') {
+        text = (active ? onWord : label) + ' · Cookies declined: no points';
         pillColor = '#c62828';
       } else if (ctx.preCart.length) {
         const n = ctx.preCart.length;
@@ -876,6 +927,7 @@
           if (justDragged) return;
           if (expanded && ctx.problemKey) sessionStorage.setItem(PROBLEM_KEY, ctx.problemKey);
           expanded = !expanded;
+          if (!expanded) sessionStorage.setItem(PROMPT_CLOSED_KEY, '1');
           sessionStorage.removeItem(ACT_OPEN_KEY); // you opened or closed it yourself, so it stays the way you left it
           if (!expanded) { greeting = false; sessionStorage.removeItem(GREET_OPEN_KEY); }
           refresh(true);
@@ -890,6 +942,7 @@
           onclick: e => {
             e.stopPropagation();
             sessionStorage.setItem(HIDE_KEY, ctx.hideSig);
+            sessionStorage.setItem(PROMPT_CLOSED_KEY, '1');
             sessionStorage.removeItem(GREET_OPEN_KEY);
             greeting = false;
             expanded = false;
@@ -930,7 +983,7 @@
     lastHref = location.href;
 
     // Order details page: fill in the number of an order logged without one (Uniqlo).
-    const detail = store.orderDetail && location.pathname.match(store.orderDetail);
+    const detail = store.orderDetail && (location.pathname + location.search).match(store.orderDetail);
     if (detail) {
       chrome.runtime.sendMessage({ type: 'orderNumber', storeKey: store.key, orderNumber: detail[1] }).catch(() => {});
     }
@@ -945,13 +998,9 @@
     }
     if (!status) return;
 
-    // Pop the card open the first time you land on this store since Chrome started.
-    // Like the activation card, it stays on this page only and closes when you go to another one.
-    if (!greetChecked) {
-      greetChecked = true;
-      const r = await chrome.runtime.sendMessage({ type: 'greet', storeKey: store.key }).catch(() => null);
-      if (r && r.first) sessionStorage.setItem(ACT_OPEN_KEY, JSON.stringify({ path: location.pathname }));
-    }
+    // The card stays open on every page of the store, activated or not, until you
+    // close it (× or the pill). Closing it lasts for this tab; a new tab opens it again.
+    const promptOpen = !sessionStorage.getItem(PROMPT_CLOSED_KEY);
     // Just came back from the eStore: open the card once for this activation, so you see
     // that you're activated even on pages with no pill (home, search).
     if (status.state === 'active' && status.activatedAt && Date.now() - status.activatedAt < 2 * 60 * 1000 &&
@@ -978,6 +1027,7 @@
         if (!greeting) expanded = false;
       }
     }
+    if (promptOpen) expanded = true;
 
     // Other pages (home, search) only show the card while it's open.
     if (!page && !expanded) {
@@ -994,12 +1044,15 @@
         ? await itemsAddedBeforeActivation(status.activatedAt) : [],
       cartCheck: walmartCartCheck(page) || linkedCartCheck(page) || await amazonCartCheck(page),
       orderRisk: orderRiskItems(page),
+      consent: consentState(store.key, document.cookie),
+      gpc: gpcOn(document.cookie),
       orderLogged: null
     };
 
     // Open the card by itself when cart items won't earn, unless you closed it for these same items.
     const cc = ctx.cartCheck;
     ctx.problemKey = ctx.orderRisk.length ? 'orderrisk:' + ctx.orderRisk.sort().join(',')
+      : ctx.consent === 'declined' ? 'consent:declined'
       : ctx.preCart.length ? 'precart:' + ctx.preCart.map(i => i.asin).sort().join(',')
       : cc && cc.excluded.length ? 'walmartcart:' + cc.excluded.map(i => i.id).sort().join(',')
       : null;
@@ -1030,6 +1083,8 @@
     // Keep the toolbar badge in line with the page.
     if (ctx.orderRisk.length) {
       reportIssue('bad', store.orderRisk.pill.toLowerCase());
+    } else if (ctx.consent === 'declined') {
+      reportIssue('bad', 'its cookies are declined, so no points');
     } else if (ctx.preCart.length) {
       reportIssue('bad', ctx.preCart.length + ' cart item' + (ctx.preCart.length > 1 ? 's' : '') + ' won’t earn');
     } else if (cc && cc.excluded.length) {
@@ -1068,8 +1123,12 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.track) refresh(true);
-    // Reset clears the greeting, so this tab may greet again.
-    if (area === 'session' && changes.greeted) { greetChecked = false; refresh(true); }
+    // After Reset, this tab may prompt again.
+    if (area === 'session' && changes.resetAt) {
+      sessionStorage.removeItem(PROMPT_CLOSED_KEY);
+      greetChecked = false;
+      refresh(true);
+    }
   });
 
   // The cart changes in place when you remove or add items; re-check it every few seconds.

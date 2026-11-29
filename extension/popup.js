@@ -18,7 +18,13 @@ const SHORT_NOTE = {
   bestbuy: 'Only some categories earn: no computers, phones, TVs, games, Apple or Bose. Accept Best Buy’s cookies.',
   decathlon: 'Everything earns except gift cards. Accept Decathlon’s cookies, or the points won’t track.',
   lego: 'An Insiders (VIP) reward or perk in the order cancels all the points. Accept LEGO’s cookies.',
-  marriott: 'Book a regular rate: member offers, packages and negotiated rates don’t earn. Points come after check-out.'
+  marriott: 'Book a regular rate: member offers, packages and negotiated rates don’t earn. Points come after check-out.',
+  samsung: 'Memory cards, SSDs, USB drives and EPP orders don’t earn. Pause your ad blocker before clicking “Shop and earn”.',
+  gap: 'Everything earns except gift cards and a few collaborations (Dapper Dan, LoveShackFancy, Hill City).',
+  oldnavy: 'Everything earns except gift cards. The part paid with Navyist Rewards points doesn’t earn.',
+  apple: 'Some models don’t earn, and going over Apple’s lifetime limit for a model voids the whole order.',
+  hm: 'Everything earns except gift cards. Start from the Activate button so Points Helper sees you came from the eStore.',
+  wellca: 'Everything earns except gift cards.'
 };
 const SHOWN = 3;
 let showAll = false;
@@ -69,7 +75,12 @@ async function showCurrent() {
         h('div', {}, h('b', {}, 'Off on this site'),
           h('span', {}, 'Points Helper only runs on ' + storeSites() + '.'))
       ),
-      h('div', { className: 'note' }, 'It doesn’t read this page, and it sends nothing anywhere.')
+      h('div', { className: 'note' }, 'It doesn’t read this page, and it sends nothing anywhere.'),
+      // POI-52: so the card shows up by itself on every store, not just Amazon and Walmart.
+      missingStores().length
+        ? [h('div', { className: 'note' }, missingStores().length + ' stores are still off until you allow them, so Points Helper stays quiet there. ' +
+            'Allow them all at once and it shows up on each by itself.'), allowAllButton('btn primary')]
+        : null
     ));
     return;
   }
@@ -90,7 +101,8 @@ async function showCurrent() {
     : s.activatedAt ? 'Activated ' + ago(s.activatedAt)
     : 'Activate on the eStore before you shop.';
   const stale = isStale(s);
-  if (stale) st = { ...st, primary: true };
+  // POI-48: amber, not a green check, once the activation is over 2 hours old.
+  if (stale) st = { ...st, bg: '#FAEEDA', fg: '#633806', badge: '!', head: 'Probably still earning', primary: true };
   let note = stale ? 'Activated ' + ago(s.activatedAt) + '. Activate again before you buy, to be safe.'
     : s.state === 'active' ? 'Finish buying in this session. ' + (SHORT_NOTE[store.key] || '')
     : SHORT_NOTE[store.key] || '';
@@ -105,7 +117,8 @@ async function showCurrent() {
       ? { bg: '#FCEBEB', fg: '#791F1F', badge: '!' }
       : { bg: '#FAEEDA', fg: '#633806', badge: '!' };
     look.head = msg[0].toUpperCase() + msg.slice(1);
-    sub = (sure ? 'Tracking is on · activated ' : 'Activated ') + ago(s.activatedAt);
+    const cookiesOff = /cookies are declined/.test(msg);
+    sub = (sure && !cookiesOff ? 'Tracking is on · activated ' : 'Activated ') + ago(s.activatedAt);
     // The store's notes stay: they still apply when something in the cart won't earn.
   }
   // Only offer to open the details when they aren't already open on the page.
@@ -117,7 +130,7 @@ async function showCurrent() {
 
   box.replaceChildren(h('div', { className: 'card', style: '--chip-bg:' + look.bg + ';--chip-fg:' + look.fg },
     h('div', { className: 'top' },
-      h('span', {}, siteName(store)),
+      h('span', {}, siteName(store), betaTag(store)),
       // Rates change with promotions, so link to the eStore instead of showing a fixed rate.
       h('a', { href: store.estoreUrl, target: '_blank', textContent: 'Current rates', style: 'font-size:11px;color:var(--brand)' })
     ),
@@ -140,8 +153,28 @@ async function showCurrent() {
     }),
     !issue && page && page.hidden
       ? h('button', { className: 'link', style: 'display:block;margin:8px auto 0', textContent: 'Show the helper on this page', onclick: showOnPage })
-      : null
+      : null,
+    store.beta ? h('div', { className: 'note' }, 'Beta: no one has confirmed an order at ' + store.name + ' yet. Ordered here? ',
+      reportLink(store, 'Report how it went')) : null
   ));
+}
+
+// POI-37: stores no real order has confirmed yet.
+function betaTag(store) {
+  return store && store.beta ? h('span', { className: 'beta', title: 'No one has confirmed an order here yet' }, 'Beta') : null;
+}
+
+// Not everyone has an email app, so the address is copied too (like the Feedback button).
+function reportLink(store, text) {
+  return h('a', {
+    className: 'report', href: betaReportUrl(store), textContent: text,
+    title: 'Opens an email to ' + FEEDBACK_EMAIL + ' (address copied too)',
+    style: 'color:var(--brand)',
+    onclick: () => {
+      navigator.clipboard.writeText(FEEDBACK_EMAIL).catch(() => {});
+      document.getElementById('feedbackHint').textContent = 'Address copied. Paste it into Gmail.';
+    }
+  });
 }
 
 function siteName(store) {
@@ -163,6 +196,37 @@ async function requestAccess(store, intent) {
   const ok = await chrome.permissions.request({ origins: store.origins }).catch(() => false);
   if (!ok) await chrome.storage.session.remove('afterGrant');
   return ok;
+}
+
+// POI-52: every supported store's site in one browser prompt (only those sites, never all websites).
+function missingStores() {
+  return optionalStores().filter(s => !allowed.has(s.key));
+}
+
+function requestAll(intent) {
+  const origins = [...new Set(optionalStores().flatMap(s => s.origins))];
+  // Saved before asking, like requestAccess: the prompt can close this popup.
+  if (intent) chrome.storage.session.set({ afterGrant: { at: Date.now(), ...intent } });
+  return chrome.permissions.request({ origins }).catch(() => false);
+}
+
+async function refreshAllowed() {
+  for (const s of optionalStores()) if (await hasAccess(s)) allowed.add(s.key); else allowed.delete(s.key);
+}
+
+function allowAllButton(className, intent) {
+  const n = missingStores().length;
+  return h('button', {
+    className, textContent: 'Allow all ' + optionalStores().length + ' stores',
+    title: 'One prompt for every store Points Helper supports (' + n + ' still off). Only those sites, never all websites.',
+    onclick: async () => {
+      const ok = await requestAll(intent);
+      if (!ok) { await chrome.storage.session.remove('afterGrant'); return; }
+      if (intent && intent.activate) return window.close();
+      await refreshAllowed();
+      showCurrent();
+    }
+  });
 }
 
 // POI-36: a store whose site you haven't allowed yet.
@@ -187,6 +251,13 @@ function showAccessCard(box, store, tab, denied) {
       ? 'Without access, Points Helper can’t check ' + store.name + '. You can allow it any time here.'
       : 'Your browser asks once. Points Helper only reads ' + siteName(store) + ' pages, and sends nothing anywhere.'),
     h('button', { className: 'btn primary', textContent: 'Allow and activate', onclick: () => allow(true) }),
+    // POI-52: allows this store too, and activates it, so it's the same next step with every store done at once.
+    missingStores().length > 1
+      ? allowAllButton('btn', { store: store.key, activate: true, returnTo: tab.url, tabId: tab.id })
+      : null,
+    missingStores().length > 1
+      ? h('div', { className: 'note' }, 'Allowing all stores lets Points Helper show up on each of them by itself, like on Amazon and Walmart. Only those stores’ sites, never other websites.')
+      : null,
     h('button', { className: 'link', style: 'display:block;margin:8px auto 0', textContent: 'Just allow access', onclick: () => allow(false) })
   ));
 }
@@ -229,13 +300,13 @@ function orderRow(o) {
         setTimeout(() => { b.textContent = o.orderNumber; }, 1200);
       }
     })
-    : h('a', { className: 'num', href: ORDERS_URL[o.store] || '#', target: '_blank', textContent: 'No number · see orders' });
+    : noNumber(o);
   // The store's own favicon from Chrome's cache (like the bookmarks bar); the letter tile if there isn't one.
   const tile = h('div', { className: 'tile ' + o.store }, name[0]);
   if (store) {
     const icon = h('img', { className: 'logo', alt: '' });
     icon.onload = () => { if (icon.naturalWidth > 1) tile.replaceChildren(icon), tile.classList.add('has-logo'); };
-    icon.src = chrome.runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent('https://www.' + store.host + '/') + '&size=32');
+    icon.src = chrome.runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent(store.homeUrl || 'https://www.' + store.host + '/') + '&size=32');
   }
   const word = o.arrived ? 'Marked arrived'
     : (store && !confirmsTracking(store) && ORDER_WORD_UNCONFIRMED[o.state]) || ORDER_WORD[o.state] || o.state;
@@ -248,6 +319,30 @@ function orderRow(o) {
       h('div', {}, shortDate(o.at))
     )
   );
+}
+
+// POI-49: an order logged without a number. Type or paste it yourself; it stays on this device.
+function noNumber(o) {
+  const wrap = h('span', { className: 'num' });
+  // replaceChildren doesn't take arrays or skip empty slots, so build the list first.
+  const show = () => wrap.replaceChildren(...[
+    h('button', { className: 'num', textContent: 'Add order number', title: 'Type or paste the number from your order email or the store’s order page', onclick: edit }),
+    ...(ORDERS_URL[o.store] ? [' · ', h('a', { className: 'num', href: ORDERS_URL[o.store], target: '_blank', textContent: 'see orders' })] : [])
+  ]);
+  function edit() {
+    const input = h('input', { type: 'text', placeholder: 'Order number', title: 'Order number', style: 'width:150px;font:inherit;font-size:11px;padding:2px 6px;border:1px solid #d9dce0;border-radius:6px' });
+    const save = async () => {
+      const v = input.value.trim();
+      if (!v) return show();
+      await chrome.runtime.sendMessage({ type: 'setOrderNumber', store: o.store, at: o.at, orderNumber: v });
+      showOrders();
+    };
+    input.onkeydown = e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') show(); };
+    wrap.replaceChildren(input, ' ', h('button', { className: 'num', textContent: 'Save', onclick: save }));
+    input.focus();
+  }
+  show();
+  return wrap;
 }
 
 // POI-34: you mark when an order's points land (optionally how many). It stays on this device;
@@ -263,11 +358,13 @@ async function markArrived(o, points, clear) {
 function arrivedLine(o) {
   const line = h('div', { className: 'act' });
   if (o.arrived) {
-    line.append(
+    line.append(...[
       h('span', { className: 'done', title: 'You marked this on ' + fullDate(o.arrived.at) + '. Points Helper can’t see your Aeroplan account.' },
         '✓ ' + (o.arrived.points ? o.arrived.points.toLocaleString('en-CA') + ' pts' : 'Points') + ' arrived'),
-      h('button', { className: 'undo', textContent: 'Undo', onclick: () => markArrived(o, null, true) })
-    );
+      h('button', { className: 'undo', textContent: 'Undo', onclick: () => markArrived(o, null, true) }),
+      // A beta store's first confirmed order is what takes it out of beta.
+      STORES[o.store] && STORES[o.store].beta ? reportLink(STORES[o.store], 'Tell us') : null
+    ].filter(Boolean));
     return line;
   }
   const ask = h('button', { textContent: 'Points arrived?', title: 'Mark this order once its points show up in Aeroplan' });
@@ -292,7 +389,8 @@ function arrivedLine(o) {
 
 function buildMenu() {
   const menu = document.getElementById('menu');
-  menu.replaceChildren(
+  // replaceChildren prints "null" for an empty slot, so the optional items are filtered out.
+  menu.replaceChildren(...[
     h('div', { className: 'label' }, 'Aeroplan eStore pages'),
     // Going to an optional store's eStore page without access would miss the landing, so ask first.
     ...Object.values(STORES).map(s => h('a', {
@@ -307,7 +405,9 @@ function buildMenu() {
       }
     })),
     h('hr'),
-    currentStore ? h('button', {
+    missingStores().length ? allowAllButton('') : null,
+    // Testing tool: only in a locally loaded copy. The Chrome Web Store adds update_url to the manifest, unpacked copies don't have it.
+    currentStore && !('update_url' in chrome.runtime.getManifest()) ? h('button', {
       textContent: 'Reset ' + currentStore.name + ' activation',
       title: 'For testing: forget this store’s activation',
       onclick: async () => {
@@ -325,7 +425,7 @@ function buildMenu() {
         showOrders();
       }
     })
-  );
+  ].filter(Boolean));
 }
 
 document.getElementById('more').addEventListener('click', e => {
