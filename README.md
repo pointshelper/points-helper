@@ -8,6 +8,8 @@ Free. Works in Chrome, Edge, Brave and Arc. It's an unlisted beta, so this link 
 
 **[What's next](https://pointshelper.github.io/points-helper/)**: requests and what's being worked on.
 
+**[r/PointsHelper](https://www.reddit.com/r/PointsHelper/)**: updates, questions, tips and store requests on Reddit.
+
 ## Report a bug or ask for a store
 
 [Open an issue](https://github.com/pointshelper/points-helper/issues/new/choose) and pick a template:
@@ -18,7 +20,7 @@ Free. Works in Chrome, Edge, Brave and Arc. It's an unlisted beta, so this link 
 
 Already requested? Add a 👍 to the issue instead of opening a new one.
 
-No GitHub account? Email **pointshelper.support@gmail.com** or use the Feedback button in the extension.
+No GitHub account? Post in [r/PointsHelper](https://www.reddit.com/r/PointsHelper/), email **pointshelper.support@gmail.com** or use the Feedback button in the extension.
 
 **Please don't post order numbers, addresses or screenshots with personal details.** Issues are public.
 
