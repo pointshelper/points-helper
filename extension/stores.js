@@ -167,7 +167,7 @@ const STORES = {
       'Finish buying in the same session you started from the eStore.',
       'Don’t visit other sites, use other extensions’ coupons, or block cookies.',
       'Gift cards don’t earn.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”.'
+      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
     ]
   },
 
@@ -226,7 +226,7 @@ const STORES = {
       'An order with any LEGO Insiders (VIP) reward or perk earns nothing, not just that item. That includes Insiders-only gifts with purchase.',
       'Gift cards, BrickLink sets and LEGOLAND tickets don’t earn.',
       'Accept LEGO’s cookie banner: declining cookies stops the points.',
-      'Finish buying in the same session. Ad blockers can block the eStore link: click “Proceed”.'
+      'Finish buying in the same session. Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
     ]
   },
 
@@ -268,7 +268,7 @@ const STORES = {
       'Member offer rates, packages, and rooms paid or upgraded with Bonvoy points don’t earn.',
       'Some all-inclusive properties (mostly Royalton and Planet Hollywood) are excluded.',
       'Points come up to 90 days after check-out. Taxes, fees, cancellations and no-shows don’t earn.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”.'
+      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
     ]
   },
 
@@ -416,7 +416,7 @@ const STORES = {
       'Memory cards, SSDs, USB drives and RAM don’t earn, and neither do app installs.',
       'Employee (EPP) and other members-only discount orders don’t earn.',
       'Accept Samsung’s cookies, and finish buying in the same session.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”.'
+      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
     ]
   },
 
@@ -615,7 +615,7 @@ const STORES = {
     rules: [
       'Everything earns except gift cards.',
       'Start from Points Helper’s Activate button: it’s how Points Helper knows you came from the eStore.',
-      'Ad blockers can block the eStore link: click “Proceed”, or pause yours before you click “Shop and earn”.',
+      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.',
       'Accept H&M’s cookies, and finish buying in the same session.'
     ]
   },
@@ -659,7 +659,7 @@ const STORES = {
     creditNote: 'The eStore says points can take 6–8 weeks to show up.',
     rules: [
       'Everything earns except gift cards.',
-      'Ad blockers can block the eStore link: click “Proceed”, or pause yours before you click “Shop and earn”.',
+      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.',
       'Accept Well.ca’s cookies, and finish buying in the same session.'
     ]
   }
