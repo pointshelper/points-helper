@@ -2,14 +2,19 @@
   "manifest_version": 3,
   "name": "Points Helper for Aeroplan",
   "short_name": "Points Helper",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Check that your Aeroplan eStore points will track at Amazon.ca, Walmart.ca and more.",
-  "permissions": ["cookies", "storage", "favicon", "scripting", "activeTab", "declarativeContent"],
-  "host_permissions": [
-    "https://*.amazon.ca/*",
-    "https://*.walmart.ca/*"
+  "permissions": [
+    "cookies",
+    "storage",
+    "favicon",
+    "scripting",
+    "activeTab",
+    "declarativeContent"
   ],
   "optional_host_permissions": [
+    "https://*.amazon.ca/*",
+    "https://*.walmart.ca/*",
     "https://*.uniqlo.com/*",
     "https://*.bestbuy.ca/*",
     "https://*.decathlon.ca/*",
@@ -24,13 +29,6 @@
   "background": {
     "service_worker": "background.js"
   },
-  "content_scripts": [
-    {
-      "matches": ["https://*.amazon.ca/*", "https://*.walmart.ca/*"],
-      "js": ["stores.js", "content.js"],
-      "run_at": "document_idle"
-    }
-  ],
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

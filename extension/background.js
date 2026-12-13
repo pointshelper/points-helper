@@ -305,7 +305,7 @@ async function syncOptionalStores() {
 }
 
 // After an update or reload, open store tabs need a refresh to get the new page script
-// (same as Amazon and Walmart). Restarting it in place could collide with the old one.
+// Restarting it in place could collide with the old one.
 chrome.runtime.onInstalled.addListener(syncOptionalStores);
 
 // POI-52: on a fresh install, a welcome page offers every store in one click.
@@ -445,8 +445,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true });
     } else if (msg.type === 'order' && store) {
       const orders = await getAll('orders', []);
-      const existing = orders.find(o => o.store === store.key &&
-        (o.url === msg.url || (msg.orderNumber && o.orderNumber === msg.orderNumber)));
+      // POI-70: some stores (Uniqlo) use the same confirmation address for every order, so the
+      // address only counts as the same order within a few minutes of logging it (the page sends
+      // twice: straight away, then with the number). A different number is always a new order.
+      const SAME_VISIT_MS = 15 * 60 * 1000;
+      const existing = orders.find(o => o.store === store.key && (
+        (msg.orderNumber && o.orderNumber === msg.orderNumber) ||
+        (o.url === msg.url && Date.now() - o.at < SAME_VISIT_MS &&
+          !(msg.orderNumber && o.orderNumber && o.orderNumber !== msg.orderNumber))));
       if (existing) {
         if (!existing.orderNumber && msg.orderNumber) {
           existing.orderNumber = msg.orderNumber;
@@ -502,6 +508,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await chrome.storage.local.set({ orders });
       }
       sendResponse({ ok: !!o });
+    } else if (msg.type === 'removeOrder') {
+      // POI-68: one order out of the log (a canceled order, say). Stays on this device like the rest.
+      const orders = await getAll('orders', []);
+      const left = orders.filter(x => !(x.store === msg.store && x.at === msg.at));
+      if (left.length !== orders.length) await chrome.storage.local.set({ orders: left });
+      sendResponse({ ok: left.length !== orders.length });
+    } else if (msg.type === 'importOrders' && Array.isArray(msg.orders)) {
+      // POI-55: orders from an exported file, merged into the log on this device. Nothing is sent anywhere.
+      // Only known fields are kept; an order already in the log (same store and time, or same number) is skipped.
+      const orders = await getAll('orders', []);
+      const str = (v, n) => typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null;
+      const num = v => Number.isFinite(v) && v > 0 ? v : null;
+      let added = 0, skipped = 0;
+      for (const x of msg.orders.slice(0, 1000)) {
+        const storeKey = x && str(x.store, 40);
+        const at = x && num(x.at);
+        if (!storeKey || !at) { skipped++; continue; }
+        const orderNumber = str(x.orderNumber, 40);
+        const dup = orders.some(o => o.store === storeKey &&
+          (o.at === at || (orderNumber && o.orderNumber === orderNumber)));
+        if (dup) { skipped++; continue; }
+        const o = {
+          store: storeKey, orderNumber, url: str(x.url, 2000), at,
+          state: str(x.state, 20), activatedAt: num(x.activatedAt),
+          adblock: !!x.adblock, excluded: str(x.excluded, 500)
+        };
+        if (x.arrived && num(x.arrived.at)) {
+          const pts = Number(x.arrived.points);
+          o.arrived = { at: x.arrived.at, points: Number.isFinite(pts) && pts > 0 ? Math.round(pts) : null };
+        }
+        orders.push(o);
+        added++;
+      }
+      orders.sort((a, b) => b.at - a.at);
+      await chrome.storage.local.set({ orders: orders.slice(0, 200) });
+      sendResponse({ ok: true, added, skipped });
     } else if (msg.type === 'clearOrders') {
       await chrome.storage.local.set({ orders: [] });
       sendResponse({ ok: true });

@@ -1228,8 +1228,8 @@
         el('b', {}, info.mark + ' ' + info.text),
         ' · Points Helper',
         info.claim ? [' · ', el('a', { href: ESTORE_ORDERS, target: '_blank', rel: 'noopener',
-          title: 'Still no points ' + CLAIM_AFTER_DAYS + '+ days after ordering? You can file a missing points claim from your eStore orders.' },
-          'No points yet? Claim them')] : null
+          title: 'Orders usually show up as pending on the eStore within a few days. If it’s still missing, you can file a missing points claim 10 weeks after it shipped.' },
+          'Not on your eStore orders yet?')] : null
       );
       lineRoots.get(line).replaceChildren(style, row);
     }

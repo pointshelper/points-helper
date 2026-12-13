@@ -75,8 +75,7 @@ async function showCurrent() {
         h('div', {}, h('b', {}, 'Off on this site'),
           h('span', {}, 'Points Helper only runs on ' + storeSites() + '.'))
       ),
-      h('div', { className: 'note' }, 'It doesn’t read this page, and it sends nothing anywhere.'),
-      // POI-52: so the card shows up by itself on every store, not just Amazon and Walmart.
+      // POI-52: so the card shows up by itself on every store.
       missingStores().length
         ? [h('div', { className: 'note' }, missingStores().length + ' stores are still off until you allow them, so Points Helper stays quiet there. ' +
             'Allow them all at once and it shows up on each by itself.'), allowAllButton('btn primary')]
@@ -256,7 +255,7 @@ function showAccessCard(box, store, tab, denied) {
       ? allowAllButton('btn', { store: store.key, activate: true, returnTo: tab.url, tabId: tab.id })
       : null,
     missingStores().length > 1
-      ? h('div', { className: 'note' }, 'Allowing all stores lets Points Helper show up on each of them by itself, like on Amazon and Walmart. Only those stores’ sites, never other websites.')
+      ? h('div', { className: 'note' }, 'Allowing all stores lets Points Helper show up on each of them by itself. Only those stores’ sites, never other websites.')
       : null,
     h('button', { className: 'link', style: 'display:block;margin:8px auto 0', textContent: 'Just allow access', onclick: () => allow(false) })
   ));
@@ -311,14 +310,32 @@ function orderRow(o) {
   const word = o.arrived ? 'Marked arrived'
     : (store && !confirmsTracking(store) && ORDER_WORD_UNCONFIRMED[o.state]) || ORDER_WORD[o.state] || o.state;
   const color = o.arrived ? 'var(--brand)' : ORDER_COLOR[o.state] || '#6b7280';
-  return h('div', { className: 'order', title: fullDate(o.at) },
+  const row = h('div', { className: 'order', title: fullDate(o.at) },
     tile,
     h('div', { className: 'mid' }, h('div', {}, name), num, arrivedLine(o)),
     h('div', { className: 'side' },
       h('div', { style: 'color:' + color }, '● ' + word + (o.adblock && !o.arrived ? ' · ad blocker' : '')),
       h('div', {}, shortDate(o.at))
-    )
+    ),
+    h('button', { className: 'remove', textContent: '×', title: 'Remove from log', ariaLabel: 'Remove ' + name + ' order from log', onclick: () => askRemove(row, o, name, tile) })
   );
+  return row;
+}
+
+// POI-68: take one order out of the log (a canceled order, say). Asks in the row itself, no browser pop-up.
+function askRemove(row, o, name, tile) {
+  const keep = h('button', { className: 'undo', textContent: 'Keep', onclick: () => showOrders() });
+  row.replaceChildren(tile,
+    h('div', { className: 'mid' },
+      h('div', {}, 'Remove this ' + name + ' order?'),
+      h('div', { className: 'act' },
+        h('button', { className: 'save', textContent: 'Remove', onclick: async () => {
+          await chrome.runtime.sendMessage({ type: 'removeOrder', store: o.store, at: o.at });
+          showOrders();
+        } }),
+        keep)));
+  row.onkeydown = e => { if (e.key === 'Escape') showOrders(); };
+  keep.focus();
 }
 
 // POI-49: an order logged without a number. Type or paste it yourself; it stays on this device.
@@ -378,11 +395,11 @@ function arrivedLine(o) {
     input.focus();
   };
   line.append(ask);
-  // Activated orders with nothing marked after two weeks: a gentle pointer to a missing points claim.
+  // Activated orders with nothing marked after two weeks: check the eStore orders (claims open 10 weeks after shipping).
   const days = (Date.now() - o.at) / 86400000;
   if (o.state === 'active' && days >= CLAIM_AFTER_DAYS) {
-    line.append(h('a', { href: ESTORE_ORDERS, target: '_blank', title: 'Still no points ' + CLAIM_AFTER_DAYS + '+ days after ordering? You can file a missing points claim from your eStore orders.' },
-      'No points yet? Claim them'));
+    line.append(h('a', { href: ESTORE_ORDERS, target: '_blank', title: 'Orders usually show up as pending on the eStore within a few days. If it’s still missing, you can file a missing points claim 10 weeks after it shipped.' },
+      'Not on your eStore orders yet?'));
   }
   return line;
 }
@@ -416,6 +433,23 @@ function buildMenu() {
         showCurrent();
       }
     }) : null,
+    // POI-55: a copy of the order log as a file, to bring back after a reinstall or on another computer.
+    h('button', { textContent: 'Download my order log', title: 'Download your order log as a file. It stays on your computer.', onclick: async () => {
+      menu.hidden = true;
+      const orders = (await chrome.runtime.sendMessage({ type: 'orders' })) || [];
+      const file = { app: 'Points Helper', kind: 'order-log', version: VERSION, exportedAt: new Date().toISOString(), orders };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+      const a = h('a', { href: url, download: 'points-helper-orders-' + new Date().toISOString().slice(0, 10) + '.json' });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } }),
+    // A file picker closes the popup on some systems, so importing happens in its own tab.
+    h('button', { textContent: 'Import order log', title: 'Add orders from an exported file', onclick: () => {
+      chrome.tabs.create({ url: chrome.runtime.getURL('import.html') });
+      window.close();
+    } }),
     h('button', {
       textContent: 'Clear order log',
       onclick: async () => {

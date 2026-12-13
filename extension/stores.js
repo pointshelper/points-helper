@@ -34,6 +34,11 @@ const STORES = {
     key: 'amazon',
     name: 'Amazon',
     host: 'amazon.ca',
+    // POI-60: optional like every other store, so a new install shows no site-access warning.
+    // People who had it before 0.1.7 keep the access they already granted.
+    optional: true,
+    origins: ['https://*.amazon.ca/*'],
+    matches: ['https://*.amazon.ca/*'],
     estoreUrl: ESTORE + '/affiliate-details/amazon',
     // Aeroplan's Amazon Associates tag (seen on the eStore click-through).
     ourParam: 'tag',
@@ -93,6 +98,9 @@ const STORES = {
     key: 'walmart',
     name: 'Walmart',
     host: 'walmart.ca',
+    optional: true, // POI-60, as Amazon
+    origins: ['https://*.walmart.ca/*'],
+    matches: ['https://*.walmart.ca/*'],
     estoreUrl: ESTORE + '/affiliate-details/walmart',
     // The eStore's Rakuten publisher ID (siteID / wmlspartner on the landing URL).
     ourParam: 'wmlspartner',
@@ -128,7 +136,7 @@ const STORES = {
     key: 'uniqlo',
     name: 'Uniqlo',
     host: 'uniqlo.com',
-    beta: true,
+    // Out of beta in 0.1.7: a real order (2026-12-10) tracked on the eStore with points.
     // Optional site access (POI-36): Chrome asks the first time you use this store,
     // so adding it never turns the extension off for anyone.
     optional: true,

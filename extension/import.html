@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Import order log · Points Helper</title>
+  <style>
+    :root { --ink: #111; --muted: #6b7280; --faint: #9aa0a6; --line: #eceef0; --bg: #f6f7f8; --brand: #0F6E56; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 560px; margin: 48px auto; padding: 0 16px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+    header img { width: 40px; height: 40px; }
+    header b { display: block; font-size: 18px; font-weight: 600; }
+    header span { font-size: 13px; color: var(--muted); }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+    h1 { font-size: 22px; line-height: 1.3; margin: 0 0 8px; font-weight: 600; }
+    p { margin: 0 0 12px; color: #333; }
+    .btn { display: block; width: 100%; margin-top: 20px; padding: 12px; border-radius: 10px; border: 1px solid var(--brand);
+      background: var(--brand); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: #0b5a46; }
+    .result { margin-top: 20px; padding: 14px; border-radius: 10px; font-size: 14px; }
+    .result.ok { background: #E1F5EE; color: #085041; }
+    .result.err { background: #FCEBEB; color: #791F1F; }
+    .result[hidden] { display: none; }
+    footer { margin-top: 16px; font-size: 12px; color: var(--faint); text-align: center; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icons/icon48.png" alt="">
+      <div><b>Points Helper</b><span>For the Aeroplan eStore</span></div>
+    </header>
+    <div class="card">
+      <h1>Import your order log</h1>
+      <p>Choose a file saved with “Download my order log” in the Points Helper menu. Its orders are added to the ones already here. Orders you already have are skipped.</p>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <button class="btn" id="choose">Choose file</button>
+      <div class="result" id="result" hidden></div>
+    </div>
+    <footer>Not affiliated with Aeroplan</footer>
+  </main>
+  <script src="import.js"></script>
+</body>
+</html>

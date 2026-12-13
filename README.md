@@ -6,6 +6,8 @@ A Chrome extension that checks your Aeroplan eStore points will track at Amazon.
 
 Free. Works in Chrome, Edge, Brave and Arc. It's an unlisted beta, so this link is the only way to find it.
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/J0T82CCUTH)
+
 **[What's next](https://pointshelper.github.io/points-helper/)**: requests and what's being worked on.
 
 **[r/PointsHelper](https://www.reddit.com/r/PointsHelper/)**: updates, questions, tips and store requests on Reddit.
@@ -27,13 +29,13 @@ No GitHub account? Post in [r/PointsHelper](https://www.reddit.com/r/PointsHelpe
 ## Privacy
 
 - It only runs on the stores it supports. Chrome doesn't let it see any other site.
-- Stores other than Amazon.ca and Walmart.ca are optional: your browser asks before it allows them, either all at once from the welcome page or the popup's "Allow all stores", or one at a time the first time you use each.
-- Everything it saves (activation times, your order log, points you mark as arrived) stays in your browser.
+- Every store is optional, Amazon.ca and Walmart.ca included: your browser asks before it allows them, either all at once from the welcome page or the popup's "Allow all stores", or one at a time the first time you use each.
+- Everything it saves (activation times, your order log, points you mark as arrived) stays in your browser. You can download the order log as a file and import it again; the file stays on your computer.
 - It sends nothing anywhere: no accounts, no analytics, no servers.
 - It never changes links or tracking. It only reads them to tell you whether points will track.
 
 ## The code
 
-The [`extension`](extension) folder has the code for the version on the Chrome Web Store (0.1.6), so you can check what it does. It's shared for transparency, not as open source.
+The [`extension`](extension) folder has the code for the version on the Chrome Web Store (0.1.7), so you can check what it does. It's shared for transparency, not as open source.
 
 Not affiliated with Aeroplan or Air Canada.
