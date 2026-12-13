@@ -6,7 +6,7 @@ A Chrome extension that checks your Aeroplan eStore points will track at Amazon.
 
 Free. Works in Chrome, Edge, Brave and Arc. It's an unlisted beta, so this link is the only way to find it.
 
-[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-0F6E56?logo=kofi&logoColor=white)](https://ko-fi.com/J0T82CCUTH)
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-0F6E56?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/pointshelper)
 
 **[What's next](https://pointshelper.github.io/points-helper/)**: requests and what's being worked on.
 
