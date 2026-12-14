@@ -2,9 +2,9 @@
 
 A Chrome extension that checks your Aeroplan eStore points will track at Amazon.ca, Walmart.ca and other eStore partner stores, and flags items that won't earn before you buy.
 
-### [➜ Install from the Chrome Web Store](https://chromewebstore.google.com/detail/ekngfhnjmlapahlimppmandopdncagbg)
+### [➜ Install from the Chrome Web Store](https://chromewebstore.google.com/detail/ekngfhnjmlapahlimppmandopdncagbg?utm_source=github&utm_medium=referral&utm_campaign=readme)
 
-Free. Works in Chrome, Edge, Brave and Arc. It's an unlisted beta, so this link is the only way to find it.
+Free. Works in Chrome, Edge, Brave and Arc. It's still in beta, so please report anything that doesn't work.
 
 [![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-0F6E56?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/pointshelper)
 
