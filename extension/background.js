@@ -59,7 +59,9 @@ async function cookieState(store, tabId) {
   if (store.clickRefCookie) {
     const rec = await getRec(store, tabId);
     // The same cookie can exist on both uniqlo.com and www.uniqlo.com (an old click and the new one), so any match counts.
-    const refs = cookies.filter(c => c.name === store.clickRefCookie).map(c => safeDecode(c.value));
+    // Some stores keep the click in one of a few cookies (Lululemon: _aw_sn_… or _aw_m_…).
+    const names = [].concat(store.clickRefCookie);
+    const refs = cookies.filter(c => names.includes(c.name)).map(c => safeDecode(c.value));
     if (refs.length && rec.clickRef) result.state = refs.includes(rec.clickRef) ? 'active' : 'replaced';
   }
   if (store.trackingCookie) {
@@ -71,6 +73,30 @@ async function cookieState(store, tabId) {
     }
   }
   return result;
+}
+
+// How long after Activate the store page should have opened (sign-in on the eStore can take a while).
+const LINK_GRACE = 90 * 1000;
+
+// Whether the store's own tracking script saved the click, as the page found it (content.js reads
+// document.cookie: Edge's chrome.cookies misses the non-Secure cookies these scripts set). Per tab.
+const tabScriptBlocked = new Map();
+chrome.tabs.onRemoved.addListener(tabId => tabScriptBlocked.delete(tabId));
+
+// Ad blockers stop the eStore link (Rakuten, Partnerize) or the store's tracking script (Awin,
+// Impact) (tested 2026-12-13). Clicking through a blocker's warning still leaves the sale untracked.
+async function blockedSigns(store, tabId, rec) {
+  const out = { linkBlocked: false, scriptBlocked: false };
+  // Activate was pressed, but the eStore click never landed on the store.
+  const pending = await getAll('returnTo', null);
+  if (pending && pending.store === store.key && !!pending.incognito === ((await recKey(store, tabId)) !== store.key)) {
+    const age = Date.now() - pending.at;
+    if (age > LINK_GRACE && age < RETURN_WINDOW && !(rec.activatedAt && rec.activatedAt >= pending.at)) out.linkBlocked = true;
+  }
+  // Landed, but the store's tracking script never saved the click (reported by the page).
+  const sb = tabScriptBlocked.get(tabId);
+  if (store.scriptCookie && rec.activatedAt && sb && sb.store === store.key && sb.activatedAt === rec.activatedAt) out.scriptBlocked = sb.blocked;
+  return out;
 }
 
 async function computeStatus(store, tabId) {
@@ -104,7 +130,9 @@ async function computeStatus(store, tabId) {
     returnedAt: rec.returnedAt || null,
     returnedPath: rec.returnedPath || null,
     cookieChecked: !!store.trackingCookie,
-    adblockCookie: adblock
+    adblockCookie: adblock,
+    scriptRef: rec.scriptRef || null,
+    ...(await blockedSigns(store, tabId, rec))
   };
 }
 
@@ -291,9 +319,10 @@ async function syncNudgeRules() {
     if (!waiting.length) return;
     const imageData = await dotIcon();
     chrome.declarativeContent.onPageChanged.addRules([{
-      conditions: waiting.map(s => new chrome.declarativeContent.PageStateMatcher({
-        pageUrl: { hostSuffix: s.host, schemes: ['https'] }
-      })),
+      // Stores shared with another country (Lululemon, Sephora) only on their Canadian pages.
+      conditions: waiting.flatMap(s => (s.region ? s.region.paths : [null]).map(p => new chrome.declarativeContent.PageStateMatcher({
+        pageUrl: p ? { hostSuffix: s.host, pathPrefix: p, schemes: ['https'] } : { hostSuffix: s.host, schemes: ['https'] }
+      }))),
       actions: [new chrome.declarativeContent.SetIcon({ imageData })]
     }]);
   } catch (e) { /* tried again on the next start or permission change */ }
@@ -312,6 +341,14 @@ chrome.runtime.onInstalled.addListener(syncOptionalStores);
 // Not on updates or reloads: those never open a tab by themselves.
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
+});
+
+// POI-73: when the review note's 14 days start. Saved on install, or on the first update that
+// has this (0.1.9), so people who already had Points Helper start counting from then.
+chrome.runtime.onInstalled.addListener(async details => {
+  if (details.reason !== 'install' && details.reason !== 'update') return;
+  const { installedAt } = await chrome.storage.local.get('installedAt');
+  if (!installedAt) await chrome.storage.local.set({ installedAt: Date.now() });
 });
 chrome.runtime.onStartup.addListener(syncOptionalStores);
 chrome.permissions.onRemoved.addListener(syncOptionalStores);
@@ -350,6 +387,39 @@ function cleanReturnUrl(store, href) {
   return url.toString();
 }
 
+// Waits (up to 8 s) until the landing page has the store's tracking cookie. Reads document.cookie in
+// the tab: Edge's chrome.cookies misses the non-Secure cookies these scripts set. Same rule as the
+// card's check in content.js: any such cookie, and for H&M one naming us once decoded.
+async function waitForScriptCookie(store, tabId, ref) {
+  const sc = store.scriptCookie;
+  const end = Date.now() + 8000;
+  while (Date.now() < end) {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [sc.names, sc.ours || (sc.fresh && ref) || null],
+      func: (names, ours) => {
+        const jar = {};
+        for (const part of document.cookie.split('; ')) {
+          const i = part.indexOf('=');
+          if (i > 0) jar[part.slice(0, i)] = part.slice(i + 1);
+        }
+        const vals = names.filter(n => n in jar).map(v => {
+          v = jar[v];
+          try { v = decodeURIComponent(v); } catch (e) { /* keep as is */ }
+          if (v.startsWith('##')) { try { v = atob(v.replace(/^##|##$/g, '')); } catch (e) { /* not base64 */ } }
+          return v;
+        });
+        return vals.length > 0 && (!ours || vals.some(v => v.includes(ours)));
+      }
+    }).catch(() => null);
+    // The tab closed or left the store: nothing to wait for.
+    if (!res) return true;
+    if (res[0] && res[0].result) return true;
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return false;
+}
+
 async function maybeReturn(tabId, store) {
   const pending = await getAll('returnTo', null);
   if (!pending || pending.store !== store.key) return;
@@ -368,12 +438,20 @@ async function maybeReturn(tabId, store) {
     if (!store.trackingCookie || state === 'active') break;
     await new Promise(r => setTimeout(r, 500));
   }
+  // Stores whose own tag manager saves the click (Best Buy, Decathlon, H&M, Lululemon, Samsung):
+  // sending the tab back at once left Best Buy with no irclickid (tested 2026-12-14).
+  const saved = store.scriptCookie ? await waitForScriptCookie(store, tabId, rec.scriptRef) : true;
   if (pending.url) {
     // Tell the page we sent you back to, so the activation card opens there (and only there).
     let path = null;
     try { path = new URL(pending.url).pathname; } catch (e) { /* no path */ }
     await patchTrack(await recKey(store, tabId), { returnedAt: Date.now(), returnedPath: path });
-    chrome.tabs.update(tabId, { url: pending.url }).catch(() => {});
+    // Don't reload the page you're already on (it jumped you back to the top, 2026-12-13), and
+    // don't pull you away after a blocked tracking script: the card's red warning shows here instead.
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    let here = null;
+    try { here = tab && new URL(tab.url).pathname; } catch (e) { /* no url */ }
+    if (saved && here !== path) chrome.tabs.update(tabId, { url: pending.url }).catch(() => {});
   }
 }
 
@@ -386,12 +464,12 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   }
   let url;
   try { url = new URL(urlStr); } catch (e) { return; }
-  let store = storeForHost(url.hostname);
+  let store = await storeForPage(urlStr, tabId);
   // A store whose site you haven't allowed: nothing to read there yet.
   if (store && !(await hasAccess(store))) store = null;
 
   // A new page: forget the old page's problems until its script reports again.
-  if (info.url) tabIssues.delete(tabId);
+  if (info.url) { tabIssues.delete(tabId); tabScriptBlocked.delete(tabId); }
 
   if (store && info.url) {
     const aff = affiliateInUrl(store, url);
@@ -399,6 +477,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     if (aff === 'ours') {
       const patch = { activatedAt: Date.now() };
       if (store.clickRefParam && url.searchParams.get(store.clickRefParam)) patch.clickRef = url.searchParams.get(store.clickRefParam);
+      // The click value a "fresh" scriptCookie must hold (Awin, Decathlon rewrite it on every click).
+      if (store.scriptCookie && store.scriptCookie.param) patch.scriptRef = url.searchParams.get(store.scriptCookie.param) || null;
       await patchTrack(key, patch);
     }
     else if (aff === 'other') {
@@ -425,7 +505,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab || !tab.url) return updateBadge(tabId, null);
   let store = null;
-  try { store = storeForHost(new URL(tab.url).hostname); } catch (e) { /* not a web page */ }
+  store = await storeForPage(tab.url, tabId);
   if (store && !(await hasAccess(store))) store = null;
   updateBadge(tabId, store);
 });
@@ -546,6 +626,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true, added, skipped });
     } else if (msg.type === 'clearOrders') {
       await chrome.storage.local.set({ orders: [] });
+      sendResponse({ ok: true });
+    } else if (msg.type === 'scriptBlocked' && store && sender.tab) {
+      tabScriptBlocked.set(sender.tab.id, { store: store.key, activatedAt: msg.activatedAt, blocked: !!msg.blocked });
       sendResponse({ ok: true });
     } else if (msg.type === 'pageIssue' && store && sender.tab) {
       if (msg.level) tabIssues.set(sender.tab.id, { level: msg.level, message: msg.message });

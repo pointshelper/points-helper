@@ -17,12 +17,14 @@
     .more { border: 0; background: none; width: 30px; height: 30px; border-radius: 8px; font-size: 18px; color: var(--faint); line-height: 1; }
     .more:hover { background: var(--bg); color: var(--ink); }
     .menu { position: absolute; right: 10px; top: 46px; z-index: 5; background: #fff; border: 1px solid var(--line); border-radius: 10px;
-      box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; min-width: 200px; }
+      box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; min-width: 200px; width: 280px; }
     .menu[hidden] { display: none; }
     .menu button, .menu a { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px;
       color: var(--ink); text-decoration: none; font-size: 13px; }
     .menu button:hover, .menu a:hover { background: var(--bg); }
     .menu .label { padding: 8px 10px 4px; font-size: 11px; color: var(--faint); }
+    .menu .storegrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 0 4px 4px; }
+    .menu .storegrid a { padding: 6px 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
     main { padding: 12px 14px 0; }
@@ -61,6 +63,8 @@
     .tile.apple { background: #f0f0f2; color: #1d1d1f; }
     .tile.hm { background: #fdeaea; color: #c8102e; }
     .tile.wellca { background: #e9f5ee; color: #1f7a4d; }
+    .tile.lululemon { background: #fdeaea; color: #c8102e; }
+    .tile.sephora { background: #f0f0f2; color: #111; }
     .tile.has-logo { background: #fff; border: 1px solid var(--line); }
     .tile .logo { width: 18px; height: 18px; }
     .order .mid { flex: 1; min-width: 0; }
@@ -88,8 +92,6 @@
       display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); }
     .feedback > div { flex: 1; min-width: 0; }
     .feedback b { color: var(--ink); font-weight: 600; font-size: 12px; }
-    .feedback button { flex: none; white-space: nowrap; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--brand); background: #fff; color: var(--brand); font-weight: 500; }
-    .feedback button:hover { background: #E1F5EE; }
     .feedback .addr { display: block; margin-top: 3px; padding: 0; border: 0; background: none; color: var(--brand);
       font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: left; cursor: copy; }
     .feedback .addr:hover { background: none; text-decoration: underline; }
@@ -100,7 +102,18 @@
     .estore { margin: 8px 14px 12px; font-size: 11px; line-height: 1.4; color: var(--muted); }
     .estore a { display: block; margin-bottom: 3px; font-size: 12px; font-weight: 600; color: var(--brand); text-decoration: none; }
     .estore a:hover { text-decoration: underline; }
-    footer { padding: 10px 14px; border-top: 1px solid var(--line); background: #fff; font-size: 11px; color: var(--faint); }
+    footer { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 14px; border-top: 1px solid var(--line); background: #fff; font-size: 11px; color: var(--faint); }
+    footer a { color: var(--brand); text-decoration: none; white-space: nowrap; }
+    footer a:hover { text-decoration: underline; }
+    .review { margin: 12px 14px 0; padding: 10px 12px; border-radius: 10px; background: #E1F5EE; border: 1px solid #c6eadb;
+      font-size: 12px; color: #085041; }
+    .review b { display: block; font-weight: 600; margin-bottom: 2px; }
+    .review .row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+    .review a { padding: 6px 10px; border-radius: 8px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 500; }
+    .review a:hover { background: #0b5a46; }
+    .review button { border: 0; background: none; padding: 0; color: #085041; font-size: 11px; }
+    .review button:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -110,6 +123,8 @@
     <button class="more" id="more" title="More" aria-label="More">⋯</button>
     <div class="menu" id="menu" hidden></div>
   </header>
+  <!-- At the top: it shows only once, so it must be seen (0.2.0). -->
+  <div id="review"></div>
   <main id="current"></main>
   <div class="section"><b>Recent orders</b><span id="count"></span></div>
   <div id="orders"></div>
@@ -118,12 +133,11 @@
     Points can take several days to show up, and orders sometimes show “Not Eligible” at first before updating. Points can also reach your Aeroplan account before the eStore list catches up.
   </div>
   <div class="feedback">
-    <div><b>Beta</b> <span id="version"></span><br><span id="feedbackHint">Bugs or ideas? Let us know.</span>
+    <div><b>Beta</b> <span id="version"></span>
       <button class="addr" id="addr" hidden title="Copy address"></button>
-      <span class="links"><a href="https://pointshelper.github.io/points-helper/" target="_blank">What’s next</a> · <a href="https://www.reddit.com/r/PointsHelper/" target="_blank" title="r/PointsHelper on Reddit">Reddit</a> · <a href="https://github.com/pointshelper/points-helper" target="_blank">Code</a></span></div>
-    <button id="feedback">Feedback</button>
+      <span class="links"><a href="https://pointshelper.github.io/points-helper/" target="_blank">What’s next</a> · <a href="https://www.reddit.com/r/PointsHelper/" target="_blank" title="r/PointsHelper on Reddit">Reddit</a></span></div>
   </div>
-  <footer>Not affiliated with Aeroplan</footer>
+  <footer><span>Not affiliated with Aeroplan</span><a href="https://ko-fi.com/pointshelper" target="_blank" rel="noopener" title="Buy me a coffee on Ko-fi">Buy me a coffee ☕</a></footer>
   <script src="stores.js"></script>
   <script src="popup.js"></script>
 </body>

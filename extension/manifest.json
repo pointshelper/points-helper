@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Points Helper for Aeroplan",
   "short_name": "Points Helper",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "Check that your Aeroplan eStore points will track at Amazon.ca, Walmart.ca and more.",
   "permissions": [
     "cookies",
@@ -24,7 +24,9 @@
     "https://*.gapcanada.ca/*",
     "https://*.apple.com/*",
     "https://*.hm.com/*",
-    "https://*.well.ca/*"
+    "https://*.well.ca/*",
+    "https://*.lululemon.com/*",
+    "https://*.sephora.com/*"
   ],
   "background": {
     "service_worker": "background.js"

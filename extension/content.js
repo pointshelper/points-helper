@@ -3,7 +3,8 @@
   if (window.__pointsHelperLoaded) return;
   window.__pointsHelperLoaded = true;
   const store = storeForHost(location.hostname);
-  if (!store) return;
+  // Shared sites (Lululemon, Sephora): only the Canadian store's pages.
+  if (!store || !inRegion(store, location.pathname, document.cookie)) return;
 
   const PROBLEM_KEY = 'pointsHelperDismissedProblem';
   // Set when you hide the pill with ×; it comes back when the status or the problem changes.
@@ -638,11 +639,17 @@
       font-size: 17px; font-weight: 600; background: var(--chip-bg); color: var(--chip-fg); }
     .headline { font-size: 16px; font-weight: 600; }
     .sub { font-size: 12px; color: #6b7280; }
-    .ok, .warn, .note { margin-top: 10px; padding: 9px 10px; border-radius: 8px; font-size: 12px; }
+    .ok, .warn, .note, .checking { margin-top: 10px; padding: 9px 10px; border-radius: 8px; font-size: 12px; }
     .ok { background: #E1F5EE; color: #085041; }
+    .checking { background: #F1EFE8; color: #444441; display: flex; align-items: center; gap: 8px; }
+    .spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid #C9C6BC; border-top-color: #0F6E56; animation: ph-spin .8s linear infinite; }
+    @keyframes ph-spin { to { transform: rotate(360deg); } }
     .warn { background: #FAEEDA; color: #633806; }
     .warn.bad { background: #FCEBEB; color: #791F1F; }
     .small { margin-top: 10px; font-size: 11px; color: #6b7280; }
+    .addr { border: 0; background: none; padding: 0; color: #0F6E56; cursor: copy;
+      font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .addr:hover { text-decoration: underline; }
     .items { display: flex; flex-direction: column; gap: 6px; }
     .item { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
     .item .name { font-weight: 500; }
@@ -654,6 +661,8 @@
     ul { margin: 6px 0 0; padding-left: 16px; }
     li { margin: 3px 0; }
     li.key { font-weight: 600; color: #111; }
+    ul.keyrules { margin: 10px 0 0; padding: 8px 10px 8px 26px; border-radius: 8px; background: #FAEEDA; font-size: 12px; }
+    ul.keyrules li.key { color: #633806; }
     .btn { display: block; margin-top: 12px; width: 100%; padding: 9px; border-radius: 8px; border: 1px solid #d9dce0;
       background: #fff; color: #111; font: inherit; font-weight: 500; cursor: pointer; }
     .btn:hover { background: #f6f7f8; }
@@ -736,7 +745,7 @@
     // POI-46: the eStore says declining the store's cookies means no points.
     if (ctx.consent === 'declined') {
       warnings.push(['bad', 'You turned off ' + store.name + '’s advertising cookies, so the sale can’t be reported to the eStore and won’t earn points. ' +
-        'Allow them in the store’s cookie settings (usually linked at the bottom of the page), then activate again.' +
+        'Turn them back on in the store’s cookie settings, then activate again.' +
         (ctx.gpc ? ' Your browser’s Global Privacy Control may have turned them off for you.' : '')]);
     } else if (ctx.consent === 'pending') {
       warnings.push(['', 'Accept ' + store.name + '’s cookie banner so the sale can be reported to the eStore. Declining its cookies stops the points.']);
@@ -747,8 +756,13 @@
     if (status.state === 'expired') {
       warnings.push(['bad', 'Your activation is older than 24 hours. Activate again, then add items to the cart.']);
     }
-    if (status.adblockCookie || ctx.adblockBait) {
-      warnings.push(['', 'An ad blocker looks active. Pause it on ' + store.host + ' before you check out, or the sale may not be reported.']);
+    if (status.linkBlocked) {
+      warnings.push(['bad', 'Your last Activate didn’t reach ' + store.name + '. If you clicked “Shop and earn”, an ad blocker probably blocked the eStore link. Turn it off (don’t click “Proceed”), then activate again.']);
+    }
+    if (status.scriptBlocked) {
+      warnings.push(['bad', 'Something on this page, likely an ad blocker, blocked ' + store.name + '’s tracking. Turn it off for this site, then activate again.']);
+    } else if (status.adblockCookie || ctx.adblockBait) {
+      warnings.push(['', 'An ad blocker looks active. Turn it off on ' + store.host + ' before you check out, or the sale may not be reported.']);
     }
     if (ctx.excluded) {
       warnings.push(['', ctx.excluded]);
@@ -813,6 +827,10 @@
           look = { ...bad, head: 'Cookies declined: no points' };
           // Not "Tracking is on": with the cookies off, the sale can't be reported.
           sub = 'Activated ' + ago(status.activatedAt);
+        } else if (ctx.consent === 'pending') {
+          // The store waits for your cookie answer before it tracks: not earning yet.
+          look = { ...warn, head: 'Accept cookies to earn' };
+          sub = 'Activated ' + ago(status.activatedAt);
         } else if (ctx.preCart.length) {
           look = { ...bad, head: 'Some cart items won’t earn' };
           sub = onNote;
@@ -825,6 +843,20 @@
           sub = onNote;
         }
       }
+      // An ad blocker stopped the eStore link or the store's tracking: never a green headline
+      // over that red warning, even when an earlier activation still counts.
+      if (status.linkBlocked || status.scriptBlocked) {
+        look = { bg: '#FCEBEB', fg: '#791F1F', badge: '!', head: 'Turn off your ad blocker' };
+      }
+      // Cookie rules stay in view only where Points Helper can't read the store's cookie choice
+      // (ctx.consent null). Where it can, the card already says it: a warning when not accepted,
+      // nothing when accepted. Then they move into "What counts". The ad blocker rule shows only
+      // before activating: once activated, a blocked link or script gets its own red warning, and
+      // a reminder under a green card reads as if one was found (0.2.0).
+      const blocked = status.linkBlocked || status.scriptBlocked;
+      const isKeyRule = r => (/ad blocker/i.test(r) && !active && !blocked) || (/cookie/i.test(r) && ctx.consent == null);
+      const keyRules = store.rules.filter(isKeyRule);
+      const otherRules = store.rules.filter(r => !isKeyRule(r));
       wrap.append(el('div', { class: 'panel', style: '--chip-bg:' + look.bg + ';--chip-fg:' + look.fg },
         // The card's top row is a drag handle too: on pages with no pill (home, search) it's the only one.
         el('div', { class: 'top', onpointerdown: e => { if (!e.target.closest('.x')) startDrag(e, wrap); } },
@@ -839,11 +871,16 @@
         active && !warnings.length && !(cc && cc.total) && !ctx.orderLogged
           ? (stale
             ? el('div', { class: 'warn' }, 'Activated ' + ago(status.activatedAt) + '. Activate again before you buy, to be safe.')
-            : el('div', { class: 'ok' }, 'You’re set. Finish buying in this session.'))
+            : status.scriptChecking
+              ? el('div', { class: 'checking' }, el('span', { class: 'spin' }), 'Checking that ' + store.name + ' saved your click…')
+              : el('div', { class: 'ok' }, 'You’re set. Finish buying in this session.'))
           : null,
         // Only when nothing is wrong: if an item won't earn, that's what matters, not whether tracking is confirmed.
         active && !sure && !warnings.length ? el('div', { class: 'small' }, unconfirmedNote(store)) : null,
         warnings.map(([cls, text]) => text instanceof Element ? text : el('div', { class: 'warn ' + cls }, text)),
+        // Cookies and ad blockers are what you can fix yourself, so those rules are always shown,
+        // not folded into "What counts" (0.1.9).
+        keyRules.length ? el('ul', { class: 'keyrules' }, keyRules.map(r => el('li', { class: 'key' }, r))) : null,
         // Category lists change (e.g. Black Friday), so always point to the eStore's current list:
         // an item marked as earning may have been dropped since this version was made.
         el('div', { class: 'small' }, 'The eStore updates its eligible categories and rates from time to time. ',
@@ -868,16 +905,21 @@
         // POI-37: one real order confirms a beta store. Ask most clearly right after ordering.
         store.beta ? el('div', { class: 'small' },
           ctx.orderLogged
-            ? 'You can help confirm ' + store.name + ': once the points show up (or show as processing on the eStore), '
-            : 'Beta: no one has confirmed an order at ' + store.name + ' yet. Ordered here? ',
-          el('a', { href: betaReportUrl(store), title: 'Opens an email to ' + FEEDBACK_EMAIL }, ctx.orderLogged ? 'report how it went' : 'Report how it went'),
-          ctx.orderLogged ? '.' : '') : null,
+            ? 'You can help confirm ' + store.name + ': once the points show up (or show as processing on the eStore), email how it went to '
+            : 'Beta: no one has confirmed an order at ' + store.name + ' yet. Ordered here? Email how it went to ',
+          // The address, copied on click: not everyone has an email app, so a mailto link can open nothing.
+          el('button', { class: 'addr', title: 'Copy address', onclick: e => {
+            const b = e.currentTarget;
+            navigator.clipboard.writeText(FEEDBACK_EMAIL).catch(() => {});
+            b.textContent = 'Copied';
+            setTimeout(() => { b.textContent = FEEDBACK_EMAIL; }, 1200);
+          } }, FEEDBACK_EMAIL),
+          '.') : null,
         // POI-44: the card is redrawn every few seconds on the cart page; keep this open if you opened it.
-        el('details', { ...(rulesOpen ? { open: '' } : {}), ontoggle: e => { rulesOpen = e.currentTarget.open; } },
+        otherRules.length ? el('details', { ...(rulesOpen ? { open: '' } : {}), ontoggle: e => { rulesOpen = e.currentTarget.open; } },
           el('summary', {}, 'What counts'),
-          // Cookies and ad blockers are what you can fix yourself, so those rules stand out.
-          el('ul', {}, store.rules.map(r => el('li', /cookie|ad blocker/i.test(r) ? { class: 'key' } : {}, r)))
-        ),
+          el('ul', {}, otherRules.map(r => el('li', {}, r)))
+        ) : null,
         el('button', { class: 'btn' + (active && !stale ? '' : ' primary'), onclick: activate },
           active ? 'Activate again' : 'Activate on the eStore'),
         active ? null : el('div', { class: 'small' }, 'Opens the eStore page for ' + store.name +
@@ -973,6 +1015,45 @@
     return true;
   }
 
+  // After an eStore click, how long the store's own tracking script gets to leave its cookie.
+  const SCRIPT_GRACE = 10 * 1000;
+  let scriptTimer = null;
+  // Whether the store's tracking script (Awin, Impact, H&M's own) saved the eStore click. Read from
+  // document.cookie: Edge's chrome.cookies misses the non-Secure cookies these scripts set (2026-12-13).
+  // Any such cookie counts, even from an earlier click (Best Buy keeps the first irclickid for 7 days):
+  // a missed warning is better than a false one.
+  function scriptCookieCheck(status) {
+    const sc = store.scriptCookie;
+    if (!sc || status.state !== 'active' || !status.activatedAt) return null;
+    const age = Date.now() - status.activatedAt;
+    const jar = {};
+    for (const part of document.cookie.split('; ')) {
+      const i = part.indexOf('=');
+      if (i > 0) jar[part.slice(0, i)] = part.slice(i + 1);
+    }
+    const vals = sc.names.filter(n => n in jar).map(n => decodeScriptCookie(jar[n]));
+    // Awin and Decathlon rewrite the cookie on every click, so an old click doesn't hide a blocker.
+    const want = sc.ours || (sc.fresh && status.scriptRef);
+    const saved = vals.length > 0 && (!want || vals.some(v => v.includes(want)));
+    if (saved) return { blocked: false };
+    // Not there yet: the card says "Checking…" and looks again every second until the grace is over
+    // (0.2.0: don't say "You're set" before we know).
+    if (age <= SCRIPT_GRACE) {
+      if (!scriptTimer) scriptTimer = setTimeout(() => { scriptTimer = null; refresh(true); }, 1000);
+      return { blocked: false, checking: true };
+    }
+    return { blocked: true };
+  }
+
+  // H&M's affiliateCookie is base64 JSON ({"ranEAID":"wdmEtJMuL1w",…}) between "##" marks (checked 2026-12-13).
+  function decodeScriptCookie(v) {
+    try { v = decodeURIComponent(v); } catch (e) { /* keep as is */ }
+    if (v.startsWith('##')) {
+      try { v = atob(v.replace(/^##|##$/g, '')); } catch (e) { /* not base64 */ }
+    }
+    return v;
+  }
+
   function refresh(force) {
     if (stale()) return Promise.resolve();
     return refreshPage(force).catch(e => { if (!stale()) throw e; });
@@ -997,6 +1078,12 @@
       return; // extension was reloaded; this page's script is stale
     }
     if (!status) return;
+    // The store's tracking script must save the click; checked here, not in the background.
+    const sb = scriptCookieCheck(status);
+    if (sb) {
+      status = { ...status, scriptBlocked: sb.blocked, scriptChecking: !!sb.checking };
+      if (!sb.checking) chrome.runtime.sendMessage({ type: 'scriptBlocked', storeKey: store.key, activatedAt: status.activatedAt, blocked: sb.blocked }).catch(() => {});
+    }
 
     // The card stays open on every page of the store, activated or not, until you
     // close it (× or the pill). Closing it lasts for this tab; a new tab opens it again.
@@ -1120,6 +1207,12 @@
 
   // Store pages change without full reloads, so watch the URL.
   timers.push(setInterval(() => refresh(false), 1000));
+  // Answering the store's cookie banner doesn't change the URL: re-check when the saved choice changes.
+  let lastConsent = consentState(store.key, document.cookie);
+  timers.push(setInterval(() => {
+    const c = consentState(store.key, document.cookie);
+    if (c !== lastConsent) { lastConsent = c; refresh(true); }
+  }, 1000));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.track) refresh(true);

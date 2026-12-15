@@ -9,25 +9,8 @@ const FEEDBACK_URL = '';
 // Used when there's no form: opens an email with the same details in the body.
 const FEEDBACK_EMAIL = 'pointshelper.support@gmail.com';
 
-// POI-37: stores marked beta: true haven't had a real order confirm them yet (points arrived and
-// the confirmation page checked). They work like any store, with a "Beta" tag and this report link.
-// Asks only what's needed to confirm the store; nothing is sent unless you send the email yourself.
-function betaReportUrl(store) {
-  const v = chrome.runtime.getManifest().version;
-  if (FEEDBACK_URL) {
-    const url = new URL(FEEDBACK_URL);
-    url.searchParams.set('version', v);
-    url.searchParams.set('store', store.name);
-    url.searchParams.set('topic', 'beta store');
-    return url.toString();
-  }
-  const subject = 'How it went at ' + store.name + ' (Points Helper v' + v + ')';
-  const body = 'Did the points arrive? (yes / not yet / no)\n\n\n' +
-    '“Processing” on the eStore order history counts too.\n\n' +
-    'If you can, attach a screenshot of the order confirmation page, with your name, address and order number covered.\n\n' +
-    '— Version ' + v + ' · ' + store.name;
-  return 'mailto:' + FEEDBACK_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
-}
+// POI-37: stores marked beta: true haven't had a real order confirm them yet. They work like any store,
+// with a "Beta" tag and the feedback address to email how it went (shown and copied, not a mailto link: 0.1.9).
 
 const STORES = {
   amazon: {
@@ -128,7 +111,8 @@ const STORES = {
     rules: [
       'Finish buying in the same session you started from the eStore.',
       'Don’t visit other sites, use other extensions’ coupons, or block cookies.',
-      'Grocery, electronics and video games don’t earn.'
+      'Grocery, electronics and video games don’t earn.',
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
   },
 
@@ -175,7 +159,7 @@ const STORES = {
       'Finish buying in the same session you started from the eStore.',
       'Don’t visit other sites, use other extensions’ coupons, or block cookies.',
       'Gift cards don’t earn.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
   },
 
@@ -234,7 +218,7 @@ const STORES = {
       'An order with any LEGO Insiders (VIP) reward or perk earns nothing, not just that item. That includes Insiders-only gifts with purchase.',
       'Gift cards, BrickLink sets and LEGOLAND tickets don’t earn.',
       'Accept LEGO’s cookie banner: declining cookies stops the points.',
-      'Finish buying in the same session. Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
+      'Finish buying in the same session. If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
   },
 
@@ -276,7 +260,7 @@ const STORES = {
       'Member offer rates, packages, and rooms paid or upgraded with Bonvoy points don’t earn.',
       'Some all-inclusive properties (mostly Royalton and Planet Hollywood) are excluded.',
       'Points come up to 90 days after check-out. Taxes, fees, cancellations and no-shows don’t earn.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
   },
 
@@ -296,6 +280,8 @@ const STORES = {
     // Lands on /en-ca?irclickid=…&utm_content=58665&acmp=Aeroplan%20Inc.&utm_source=IR&…
     ourParam: 'utm_content',
     ourValue: '58665',
+    // Impact's script saves the click here; an ad blocker stops it (checked 2026-12-13).
+    scriptCookie: { names: ['irclickid'], param: 'irclickid' },
     creditNote: 'The eStore says points can take 6–8 weeks to show up.',
     otherParams: ['irclickid'],
     trackingCookie: null,
@@ -337,7 +323,8 @@ const STORES = {
       'Only some categories earn: appliances, smart home, home living, health and fitness, toys, computer and phone accessories, and a few more.',
       'Computers, tablets, phones, TVs, video games, cameras, headphones, Apple and Bose don’t earn.',
       'Marketplace items, gift cards and in-store pickup don’t earn.',
-      'Accept cookies on Best Buy’s site, and finish buying in the same session.'
+      'Accept cookies on Best Buy’s site, and finish buying in the same session.',
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
   },
 
@@ -353,6 +340,7 @@ const STORES = {
     // Lands on /en?irclickid=…&utm_source=impactradius&utm_term=58665-642729&…
     ourParam: 'utm_term',
     ourValue: '58665',
+    scriptCookie: { names: ['_gtm_ir_irclickid'], param: 'irclickid', fresh: true },
     ourMatch: /^58665-/,
     creditNote: 'The eStore says points can take 6–8 weeks to show up.',
     otherParams: ['irclickid'],
@@ -373,7 +361,8 @@ const STORES = {
     rules: [
       'Everything earns except gift cards.',
       'Accept cookies on Decathlon’s banner: declining them stops the points.',
-      'Finish buying in the same session you started from the eStore.'
+      'Finish buying in the same session you started from the eStore.',
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
   },
 
@@ -400,6 +389,8 @@ const STORES = {
     trackingCookie: { name: 'awin_cid', ours: 'Aeroplan', other: /affiliate/i },
     clickRefParam: 'awc',
     clickRefCookie: 'awin_awc',
+    // Set by Awin's MasterTag, which only runs after "Accept All" and which ad blockers stop.
+    scriptCookie: { names: ['_aw_sn_18530'], param: 'awc', fresh: true },
     adblockCookie: null,
     windowHours: null,
     pages: {
@@ -424,7 +415,7 @@ const STORES = {
       'Memory cards, SSDs, USB drives and RAM don’t earn, and neither do app installs.',
       'Employee (EPP) and other members-only discount orders don’t earn.',
       'Accept Samsung’s cookies, and finish buying in the same session.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.'
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
   },
 
@@ -581,7 +572,7 @@ const STORES = {
       'Some models don’t earn: iMac, Mac Studio, MacBook Neo, 14-inch MacBook Pro (M6), Studio Displays, iPad mini, iPhone Duo, iPhone 18 Pro and Pro Max, Apple TV 4K, HomeView and Vision Pro.',
       'Going over Apple’s lifetime limit for a model (6 per iPhone, Mac, iPad or Watch model; 10 AirPods) voids the points on the whole order.',
       'Gift cards, monthly AppleCare+, shipping and the Government or Military stores don’t earn.',
-      'Accept Apple’s cookies, and finish buying in the same session you started from the eStore.'
+      'Finish buying in the same session you started from the eStore.'
     ]
   },
 
@@ -602,6 +593,8 @@ const STORES = {
     ourValue: 'wdmEtJMuL1w',
     otherParams: ['ranEAID', 'ranSiteID'],
     activateByOpener: true,
+    // H&M's affiliateCookie names Aeroplan's Rakuten ID; an ad blocker stops it (checked 2026-12-13).
+    scriptCookie: { names: ['affiliateCookie'], ours: 'wdmEtJMuL1w' },
     trackingCookie: null,
     adblockCookie: null,
     windowHours: null,
@@ -623,7 +616,7 @@ const STORES = {
     rules: [
       'Everything earns except gift cards.',
       'Start from Points Helper’s Activate button: it’s how Points Helper knows you came from the eStore.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.',
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.',
       'Accept H&M’s cookies, and finish buying in the same session.'
     ]
   },
@@ -667,22 +660,151 @@ const STORES = {
     creditNote: 'The eStore says points can take 6–8 weeks to show up.',
     rules: [
       'Everything earns except gift cards.',
-      'Ad blockers can block the eStore link: pause yours before you click “Shop and earn”, and keep it paused until you’ve checked out.',
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.',
       'Accept Well.ca’s cookies, and finish buying in the same session.'
+    ]
+  },
+
+  // ---- 0.1.9 stores (beta). ----
+
+  // Awin, like Samsung (POI-71). eStore -> awin1.com (mid 30945, awinaffid 275969) -> lands on
+  // /en-ca/?locale=en_CA&sl=CA&cid=aff_aff&sv1=affiliate&sv_campaign_id=275969&awc=30945_…&sn=1 (checked 2026-12-12).
+  // cid is generic here, so Aeroplan is matched on sv_campaign_id. The Awin MasterTag keeps the click
+  // (the landing's awc) in _aw_sn_30945 (with sn=1) or _aw_m_30945.
+  // shop.lululemon.com is shared with the US store: only /en-ca/ and /fr-ca/ pages count (region).
+  // Confirmation page not seen yet (needs a real order): pages.confirm is a best guess.
+  lululemon: {
+    key: 'lululemon',
+    name: 'Lululemon',
+    host: 'lululemon.com',
+    hostMatch: /^shop\.lululemon\.com$/,
+    region: { paths: ['/en-ca/', '/fr-ca/'] },
+    site: 'Lululemon.com',
+    homeUrl: 'https://shop.lululemon.com/en-ca/',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/lululemon',
+    optional: true,
+    origins: ['https://*.lululemon.com/*'],
+    matches: ['https://shop.lululemon.com/en-ca/*', 'https://shop.lululemon.com/fr-ca/*'],
+    ourParam: 'sv_campaign_id',
+    ourValue: '275969',
+    otherParams: ['sv_campaign_id', 'awc'],
+    trackingCookie: null,
+    clickRefParam: 'awc',
+    clickRefCookie: ['_aw_sn_30945', '_aw_m_30945'],
+    scriptCookie: { names: ['_aw_sn_30945', '_aw_m_30945'], param: 'awc', fresh: true },
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      // Best guess until a real order: checkout is /en-ca/shop/checkout(/shipping|/payment|/review).
+      confirm: /order-?confirm|thank-?you|\/confirmation|\/order-?complete/i,
+      checkout: /\/shop\/checkout/,
+      cart: /\/shop\/mybag/,
+      product: /^\/(en|fr)-ca\/p\//
+    },
+    // Gift cards are ordinary product pages: /en-ca/p/…/giftcard-60003.
+    excludedPaths: [
+      ['Gift cards', /giftcard/i]
+    ],
+    breadcrumbs: ['nav[aria-label="Breadcrumb navigation"]', 'nav[aria-label*="breadcrumb" i]'],
+    excluded: [
+      ['Gift cards', /gift cards?/i],
+      ['lululemon Studio', /lululemon studio/i]
+    ],
+    // Any code at checkout voids the points (eStore exclusions, checked 2026-12-12).
+    cartNote: 'Any promo or discount code (Sweat Collective, employee, healthcare, first responder, military…) cancels the points on this order.',
+    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([A-Z0-9][A-Z0-9-]{6,})/i,
+    creditNote: 'The eStore says points can take 6–8 weeks to show up.',
+    rules: [
+      'Don’t use any promo or discount code (Sweat Collective, employee, healthcare, first responder, military…): it cancels the points.',
+      'Gift cards, lululemon Studio (Mirror) and team, studio or bulk orders don’t earn.',
+      // No banner: OneTrust consent is implied (all on). Only turning targeting cookies off stops the points.
+      'Lululemon has no cookie banner, but the switch in “Your Privacy Choices” (page footer) must stay on. Turning it off, or a browser privacy signal (GPC), stops the points.',
+      'Finish buying in the same session you started from the eStore.',
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
+    ]
+  },
+
+  // Rakuten, Aeroplan ID wdmEtJMuL1w like Well.ca (POI-74). Lands (via /affiliatesgateway) on
+  // /ca/en/?country_switch=ca&om_mmc=aff-linkshare-redirect-wdmEtJMuL1w&ranEAID=wdmEtJMuL1w&ranMID=41046&ranSiteID=…
+  // The siteId cookie keeps the click: "wdmEtJMuL1w-…" for 14 days (checked 2026-12-13).
+  // sephora.com is shared with the US store. Canadian pages are under /ca/, but the bag (/basket) and
+  // checkout aren't, so there the site_locale=ca / current_country=CA cookie says it's the Canadian store.
+  // Checkout and confirmation pages not seen yet (needs a real order): best guesses.
+  sephora: {
+    key: 'sephora',
+    name: 'Sephora',
+    host: 'sephora.com',
+    region: { paths: ['/ca/'], cookie: /(?:^|;\s*)(?:site_locale=ca|current_country=ca)(?:;|$)/i },
+    site: 'Sephora.com/ca',
+    homeUrl: 'https://www.sephora.com/ca/en/',
+    beta: true,
+    estoreUrl: ESTORE + '/affiliate-details/sephora',
+    optional: true,
+    origins: ['https://*.sephora.com/*'],
+    matches: ['https://www.sephora.com/*'],
+    ourParam: 'ranEAID',
+    ourValue: 'wdmEtJMuL1w',
+    otherParams: ['ranEAID', 'ranSiteID'],
+    trackingCookie: { name: 'siteId', ours: 'wdmEtJMuL1w', other: /-/ },
+    adblockCookie: null,
+    windowHours: null,
+    pages: {
+      confirm: /order-?confirm|thank-?you|\/confirmation/i,
+      checkout: /\/checkout/,
+      cart: /\/basket\b/,
+      product: /\/product\//
+    },
+    excludedPaths: [
+      ['Gift cards', /gift-?cards?/i]
+    ],
+    breadcrumbs: ['nav[aria-label*="breadcrumb" i]', '[data-at*="breadcrumb" i]'],
+    excluded: [
+      ['Gift cards', /gift cards?/i]
+    ],
+    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([0-9][0-9-]{6,})/i,
+    creditNote: 'The eStore says points can take 6–8 weeks to show up.',
+    rules: [
+      'Everything earns except gift cards.',
+      'Choose “Accept All” on Sephora’s cookie banner: declining cookies stops the points.',
+      'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.',
+      'Finish buying in the same session you started from the eStore.'
     ]
   }
 };
 
 // POI-46: the eStore says declining a store's cookies means no points. Which cookie choice matters,
-// per store (checked 2026-11-28): OneTrust group, Didomi vendor, or LEGO's own setting.
+// per store (checked 2026-11-28): OneTrust group, Didomi vendor, TrustArc category, LEGO's own setting,
+// a JSON cookie's flag (Well.ca) or a Clarip category (Sephora). Apple, Walmart and Amazon show no banner in
+// Canada (checked 2026-12-14; Walmart has a "Manage cookie settings" footer link, not read).
 const CONSENT = {
   marriott: { type: 'onetrust', group: '4' },
   bestbuy: { type: 'onetrust', group: 'C0004' },
   uniqlo: { type: 'onetrust', group: 'C0004' },
   gap: { type: 'onetrust', group: 'C0004' },
+  // No banner: advertising is on unless you (or your browser's GPC signal) turn it off in
+  // "Your Privacy Choices" in the footer. Off with no banner to accept means opted out.
+  lululemon: { type: 'onetrust', group: 'C0004', noBanner: true },
   oldnavy: { type: 'onetrust', group: 'C0004' },
   decathlon: { type: 'didomi', vendor: /^c:impactrad/ },
-  lego: { type: 'lego', key: 'thirdparty' }
+  // TrustArc (tested 2026-12-13): Awin's MasterTag only runs when advertising is allowed. Samsung's
+  // categories: Essential=1, Analytical=2, Functionality=3, Advertising and Targeting=4. "Accept All"
+  // saves cmapi_cookie_privacy=permit 1,2,3,4; turning off only advertising saves permit 1,2,3;
+  // "Continue without accepting" saves permit 1 required. No answer yet saves no cmapi_cookie_privacy.
+  samsung: { type: 'trustarc', category: '4' },
+  lego: { type: 'lego', key: 'thirdparty' },
+  // H&M's own banner saves OneTrust-style cookies (tested 2026-12-14, fresh private contexts):
+  // no OptanonConsent at all until you choose, and never an OptanonAlertBoxClosed. C0004 is
+  // "Marketing cookies and server to server data". "Accept all" saves groups=C0001:1,C0002:1,C0003:1,C0004:1;
+  // "Only required cookies" saves C0002:0,C0003:0,C0004:0; marketing off in settings saves C0004:0.
+  hm: { type: 'onetrust', group: 'C0004', savedOnChoice: true },
+  // Well.ca's own banner (tested 2026-12-14, fresh private contexts): no cookie until you answer;
+  // "Accept" saves cookie_consent={"essential":true,...,"marketing":true}, "Decline" saves marketing:false.
+  wellca: { type: 'json', cookie: 'cookie_consent', key: 'marketing' },
+  // Sephora uses Clarip, opt-in (tested 2026-12-14, fresh private contexts): before you answer,
+  // sephora_clarip_consent=0,1 and no explicit_cookie_consent_provided. "Accept All" keeps 0,1 and saves
+  // explicit_cookie_consent_provided=1; "Accept Only Necessary Cookies" saves 0 (and ccpaConsentCookie=1).
+  sephora: { type: 'clarip', cookie: 'sephora_clarip_consent', answered: 'explicit_cookie_consent_provided', category: '1' }
 };
 
 // 'ok' | 'declined' | 'pending' (no choice yet, and off until you accept) | null (can't tell).
@@ -699,12 +821,13 @@ function consentState(storeKey, cookieString) {
   }
   if (rule.type === 'onetrust') {
     const c = jar.OptanonConsent;
-    if (!c) return null;
+    // savedOnChoice: the store writes the cookie only once you answer, so no cookie means no answer yet.
+    if (!c) return rule.savedOnChoice ? 'pending' : null;
     const m = c.match(/(?:^|&)groups=([^&]*)/);
     const g = m && m[1].split(',').map(x => x.split(':')).find(([id]) => id === rule.group);
     if (!g) return null;
     if (g[1] === '1') return 'ok';
-    return jar.OptanonAlertBoxClosed ? 'declined' : 'pending';
+    return jar.OptanonAlertBoxClosed || rule.noBanner || rule.savedOnChoice ? 'declined' : 'pending';
   }
   if (rule.type === 'didomi') {
     if (!jar.didomi_token) return 'pending';
@@ -714,6 +837,24 @@ function consentState(storeKey, cookieString) {
     if ((v.enabled || []).some(id => rule.vendor.test(id))) return 'ok';
     if ((v.disabled || []).some(id => rule.vendor.test(id))) return 'declined';
     return null;
+  }
+  if (rule.type === 'trustarc') {
+    const c = jar.cmapi_cookie_privacy;
+    if (!c) return 'pending';
+    const m = c.match(/permit\s+([\d,\s]+)/i);
+    if (!m) return null;
+    return m[1].split(/[,\s]+/).includes(rule.category) ? 'ok' : 'declined';
+  }
+  if (rule.type === 'json') {
+    if (!jar[rule.cookie]) return 'pending';
+    let s = null;
+    try { s = JSON.parse(jar[rule.cookie]); } catch (e) { return null; }
+    return typeof s[rule.key] === 'boolean' ? (s[rule.key] ? 'ok' : 'declined') : null;
+  }
+  if (rule.type === 'clarip') {
+    if (!jar[rule.answered]) return 'pending';
+    if (jar[rule.cookie] == null) return null;
+    return jar[rule.cookie].split(',').includes(rule.category) ? 'ok' : 'declined';
   }
   if (rule.type === 'lego') {
     if (!jar.LEGO_COOKIE_SETTINGS) return 'pending';
@@ -763,6 +904,34 @@ function storeForHost(hostname) {
   const all = Object.values(STORES);
   return all.find(s => s.hostMatch && s.hostMatch.test(hostname)) ||
     all.find(s => !s.hostMatch && (hostname === s.host || hostname.endsWith('.' + s.host))) || null;
+}
+
+// Stores whose site is shared with another country (Lululemon, Sephora): only the Canadian
+// store's pages count. By the address, or for pages with no country in it (Sephora's bag), by
+// the store's own country cookie. Stores without a region count everywhere on their host.
+function inRegion(store, pathname, cookieString) {
+  const r = store && store.region;
+  if (!r) return true;
+  if (r.paths.some(p => (pathname + '/').startsWith(p))) return true;
+  return !!(r.cookie && r.cookie.test(cookieString || ''));
+}
+
+// The store for a tab's page, region included (background.js and popup.js: they read the
+// country cookie with chrome.cookies, which needs the store's site access).
+async function storeForPage(urlStr, tabId) {
+  let url;
+  try { url = new URL(urlStr); } catch (e) { return null; }
+  const store = storeForHost(url.hostname);
+  if (!store || inRegion(store, url.pathname, '')) return store;
+  if (!store.region.cookie || !chrome.cookies) return null;
+  const q = { domain: store.cookieDomain || store.host };
+  if (tabId != null) {
+    const all = await chrome.cookies.getAllCookieStores().catch(() => []);
+    const cs = all.find(c => c.tabIds.includes(tabId));
+    if (cs) q.storeId = cs.id;
+  }
+  const jar = await chrome.cookies.getAll(q).catch(() => []);
+  return inRegion(store, url.pathname, jar.map(c => c.name + '=' + c.value).join('; ')) ? store : null;
 }
 
 // 'ours' | 'other' | null, from a landing URL's query string.

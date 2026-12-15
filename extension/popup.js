@@ -24,7 +24,9 @@ const SHORT_NOTE = {
   oldnavy: 'Everything earns except gift cards. The part paid with Navyist Rewards points doesn’t earn.',
   apple: 'Some models don’t earn, and going over Apple’s lifetime limit for a model voids the whole order.',
   hm: 'Everything earns except gift cards. Start from the Activate button so Points Helper sees you came from the eStore.',
-  wellca: 'Everything earns except gift cards.'
+  wellca: 'Everything earns except gift cards.',
+  lululemon: 'Don’t use any promo or discount code: it cancels the points. Gift cards and lululemon Studio don’t earn.',
+  sephora: 'Everything earns except gift cards. Choose “Accept All” on Sephora’s cookie banner.'
 };
 const SHOWN = 3;
 let showAll = false;
@@ -64,7 +66,7 @@ async function showCurrent() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   currentTab = tab;
   let store = null;
-  try { store = tab && tab.url ? storeForHost(new URL(tab.url).hostname) : null; } catch (e) { /* not a web page */ }
+  if (tab && tab.url) store = await storeForPage(tab.url, tab.id);
   currentStore = store;
   buildMenu();
 
@@ -120,6 +122,10 @@ async function showCurrent() {
     sub = (sure && !cookiesOff ? 'Tracking is on · activated ' : 'Activated ') + ago(s.activatedAt);
     // The store's notes stay: they still apply when something in the cart won't earn.
   }
+  // An ad blocker stopped the eStore link or the store's tracking: red, like the card on the page.
+  if (s.linkBlocked || s.scriptBlocked) {
+    look = { bg: '#FCEBEB', fg: '#791F1F', badge: '!', head: 'Turn off your ad blocker' };
+  }
   // Only offer to open the details when they aren't already open on the page.
   const detailsOnPage = !!(page && page.shown);
   const showOnPage = async () => {
@@ -137,7 +143,9 @@ async function showCurrent() {
       h('div', { className: 'badge' }, look.badge),
       h('div', {}, h('b', {}, look.head), h('span', { title: s.activatedAt ? fullDate(s.activatedAt) : '' }, sub))
     ),
-    s.adblockCookie ? h('div', { className: 'note' }, store.name + ' reports an ad blocker. Turn it off for this site so points track.') : null,
+    s.linkBlocked ? h('div', { className: 'note' }, 'Your last Activate didn’t reach ' + store.name + '. An ad blocker may have blocked the eStore link: turn it off, then activate again.') : null,
+    s.scriptBlocked ? h('div', { className: 'note' }, 'Something, likely an ad blocker, blocked ' + store.name + '’s tracking. Turn it off for this site, then activate again.') : null,
+    s.adblockCookie && !s.scriptBlocked ? h('div', { className: 'note' }, store.name + ' reports an ad blocker. Turn it off for this site so points track.') : null,
     note ? h('div', { className: 'note' }, note) : null,
     s.state === 'active' && !sure && !issue ? h('div', { className: 'note' }, unconfirmedNote(store)) : null,
     issue && !detailsOnPage ? h('button', { className: 'btn primary', textContent: 'Show details on the page', onclick: showOnPage }) : null,
@@ -153,8 +161,8 @@ async function showCurrent() {
     !issue && page && page.hidden
       ? h('button', { className: 'link', style: 'display:block;margin:8px auto 0', textContent: 'Show the helper on this page', onclick: showOnPage })
       : null,
-    store.beta ? h('div', { className: 'note' }, 'Beta: no one has confirmed an order at ' + store.name + ' yet. Ordered here? ',
-      reportLink(store, 'Report how it went')) : null
+    store.beta ? h('div', { className: 'note' }, 'Beta: no one has confirmed an order at ' + store.name + ' yet. Ordered here? Email how it went to ',
+      addrButton(), '.') : null
   ));
 }
 
@@ -163,17 +171,27 @@ function betaTag(store) {
   return store && store.beta ? h('span', { className: 'beta', title: 'No one has confirmed an order here yet' }, 'Beta') : null;
 }
 
-// Not everyone has an email app, so the address is copied too (like the Feedback button).
-function reportLink(store, text) {
-  return h('a', {
-    className: 'report', href: betaReportUrl(store), textContent: text,
-    title: 'Opens an email to ' + FEEDBACK_EMAIL + ' (address copied too)',
-    style: 'color:var(--brand)',
-    onclick: () => {
+// The feedback address, copied on click: not everyone has an email app, so a mailto link can open nothing.
+function addrButton() {
+  return h('button', {
+    className: 'num', textContent: FEEDBACK_EMAIL, title: 'Copy address', style: 'color:var(--brand);cursor:copy',
+    onclick: e => {
+      const b = e.currentTarget;
       navigator.clipboard.writeText(FEEDBACK_EMAIL).catch(() => {});
-      document.getElementById('feedbackHint').textContent = 'Address copied. Paste it into Gmail.';
+      b.textContent = 'Copied';
+      setTimeout(() => { b.textContent = FEEDBACK_EMAIL; }, 1200);
     }
   });
+}
+
+// "Tell us" on a beta store's order: shows the address in its place (and copies it).
+function tellUs() {
+  const b = h('button', { textContent: 'Tell us', title: 'Show and copy the address to email how it went' });
+  b.onclick = () => {
+    navigator.clipboard.writeText(FEEDBACK_EMAIL).catch(() => {});
+    b.replaceWith(h('span', {}, 'Copied: ', addrButton()));
+  };
+  return b;
 }
 
 function siteName(store) {
@@ -370,6 +388,39 @@ const ESTORE_ORDERS = 'https://aeroplan.rewardops.com/en-CA/order-history';
 async function markArrived(o, points, clear) {
   await chrome.runtime.sendMessage({ type: 'markArrived', store: o.store, at: o.at, points, clear: !!clear });
   showOrders();
+  if (!clear) maybeAskReview(true);
+}
+
+// POI-73: one small note asking for a Chrome Web Store review, shown once ever: right after you mark
+// points arrived, at your third tracked order, or 14 days after install with at least one tracked order.
+// A plain link: no reward, and no asking for a particular rating.
+const REVIEW_URL = 'https://chromewebstore.google.com/detail/ekngfhnjmlapahlimppmandopdncagbg/reviews';
+const REVIEW_AFTER_DAYS = 14;
+
+async function maybeAskReview(justArrived) {
+  const box = document.getElementById('review');
+  if (box.childElementCount) return;
+  const { review, installedAt } = await chrome.storage.local.get(['review', 'installedAt']);
+  if (review && review.shownAt) return;
+  const orders = (await chrome.runtime.sendMessage({ type: 'orders' })) || [];
+  const tracked = orders.filter(o => o.state === 'active').length;
+  const days = installedAt ? (Date.now() - installedAt) / 86400000 : 0;
+  if (!(justArrived || tracked >= 3 || (tracked >= 1 && days >= REVIEW_AFTER_DAYS))) return;
+  // Shown counts as asked: it won't come back, whatever you click.
+  await chrome.storage.local.set({ review: { shownAt: Date.now() } });
+  const close = answer => {
+    chrome.storage.local.set({ review: { shownAt: Date.now(), answer } });
+    box.replaceChildren();
+  };
+  box.replaceChildren(h('div', { className: 'review' },
+    h('b', {}, 'Enjoying Points Helper?'),
+    'A short review on the Chrome Web Store helps other Aeroplan members find it.',
+    h('div', { className: 'row' },
+      h('a', { href: REVIEW_URL, target: '_blank', rel: 'noopener', textContent: 'Leave a review', onclick: () => close('reviewed') }),
+      h('button', { textContent: 'Don’t ask again', onclick: () => close('no') }))
+  ));
+  // It sits at the top: after "Points arrived?" lower down, scroll up so it's seen.
+  if (justArrived) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function arrivedLine(o) {
@@ -380,7 +431,7 @@ function arrivedLine(o) {
         '✓ ' + (o.arrived.points ? o.arrived.points.toLocaleString('en-CA') + ' pts' : 'Points') + ' arrived'),
       h('button', { className: 'undo', textContent: 'Undo', onclick: () => markArrived(o, null, true) }),
       // A beta store's first confirmed order is what takes it out of beta.
-      STORES[o.store] && STORES[o.store].beta ? reportLink(STORES[o.store], 'Tell us') : null
+      STORES[o.store] && STORES[o.store].beta ? tellUs() : null
     ].filter(Boolean));
     return line;
   }
@@ -410,7 +461,8 @@ function buildMenu() {
   menu.replaceChildren(...[
     h('div', { className: 'label' }, 'Aeroplan eStore pages'),
     // Going to an optional store's eStore page without access would miss the landing, so ask first.
-    ...Object.values(STORES).map(s => h('a', {
+    // A compact grid, A to Z, so the menu stays short as stores are added (0.2.0).
+    h('div', { className: 'storegrid' }, ...Object.values(STORES).sort((a, b) => a.name.localeCompare(b.name)).map(s => h('a', {
       href: s.estoreUrl, target: '_blank', textContent: s.name,
       onclick: e => {
         if (!s.optional || allowed.has(s.key)) return;
@@ -420,7 +472,7 @@ function buildMenu() {
           else chrome.tabs.create({ url: s.estoreUrl });
         });
       }
-    })),
+    }))),
     h('hr'),
     missingStores().length ? allowAllButton('') : null,
     // Testing tool: only in a locally loaded copy. The Chrome Web Store adds update_url to the manifest, unpacked copies don't have it.
@@ -431,6 +483,17 @@ function buildMenu() {
         await chrome.runtime.sendMessage({ type: 'resetTracking', storeKey: currentStore.key });
         menu.hidden = true;
         showCurrent();
+      }
+    }) : null,
+    // Testing tool, unpacked copy only (like Reset): the review note shows once ever, so bring it back to check it.
+    !('update_url' in chrome.runtime.getManifest()) ? h('button', {
+      textContent: 'Show review note again',
+      title: 'For testing: forget that the review note was shown',
+      onclick: async () => {
+        menu.hidden = true;
+        await chrome.storage.local.remove('review');
+        document.getElementById('review').replaceChildren();
+        maybeAskReview(true);
       }
     }) : null,
     // POI-55: a copy of the order log as a file, to bring back after a reinstall or on another computer.
@@ -472,11 +535,10 @@ document.addEventListener('click', e => {
   if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true;
 });
 
-// Opens the beta form with which build, store and status the report is about (nothing else).
 const VERSION = chrome.runtime.getManifest().version;
 document.getElementById('version').textContent = 'v' + VERSION;
 
-// Always show the address: not everyone has an email app, so "Send feedback" may open nothing.
+// The address, shown and copied on click: not everyone has an email app, so a mailto link may open nothing.
 const addr = document.getElementById('addr');
 if (FEEDBACK_EMAIL && !FEEDBACK_URL) {
   addr.hidden = false;
@@ -487,31 +549,10 @@ if (FEEDBACK_EMAIL && !FEEDBACK_URL) {
     setTimeout(() => { addr.textContent = FEEDBACK_EMAIL; }, 1200);
   });
 }
-document.getElementById('feedback').addEventListener('click', async () => {
-  const btn = document.getElementById('feedback');
-  const storeName = currentStore ? currentStore.name : 'other site';
-  if (FEEDBACK_URL) {
-    const url = new URL(FEEDBACK_URL);
-    url.searchParams.set('version', VERSION);
-    url.searchParams.set('store', storeName);
-    url.searchParams.set('status', currentState || 'n/a');
-    chrome.tabs.create({ url: url.toString() });
-    window.close();
-  } else if (FEEDBACK_EMAIL) {
-    const subject = 'Points Helper feedback (v' + VERSION + ', ' + storeName + ')';
-    const body = 'What happened?\n\n\nDid the points post? (yes / not yet / no / haven’t checked)\n\n\n' +
-      '— Version ' + VERSION + ' · ' + storeName + ' · tracking: ' + (currentState || 'n/a');
-    // Not everyone has an email app set up, so also copy the address and show it.
-    await navigator.clipboard.writeText(FEEDBACK_EMAIL).catch(() => {});
-    document.getElementById('feedbackHint').textContent = 'Address copied. Paste it into Gmail.';
-    window.open('mailto:' + FEEDBACK_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body));
-  } else {
-    btn.textContent = 'Not set up yet';
-  }
-});
 
 (async () => {
   for (const s of optionalStores()) if (await hasAccess(s)) allowed.add(s.key);
   showCurrent();
 })();
 showOrders();
+maybeAskReview(false);
