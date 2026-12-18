@@ -287,12 +287,19 @@ const STORES = {
     trackingCookie: null,
     adblockCookie: null,
     windowHours: null,
+    // Checkout is one app at /checkout/ whose steps are in the hash: the thank-you page is
+    // /checkout/?qit=1#/en-ca/prepaid-pickup/confirmation (POI-83), so the hash is tested too.
+    pagesInHash: true,
     pages: {
-      confirm: /thank-?you|order-?confirm|\/confirmation/i,
+      confirm: /#\/(?:en|fr)-ca\/(?:[\w-]+\/)*confirmation\b|\/(?:thank-?you|order-?confirm(?:ation)?|confirmation)(?:[/?#]|$)/i,
       checkout: /\/checkout/,
       cart: /\/basket\b|\/cart\b/,
       product: /\/product\//
     },
+    // Store pickup doesn't earn; the checkout's hash names it (#/en-ca/prepaid-pickup/…).
+    routeNotes: [
+      [/#.*pickup/i, 'Store pickup doesn’t earn Aeroplan points at Best Buy. Choose shipping to earn.']
+    ],
     // nav[aria-label="Breadcrumbs"] > ol[data-automation="breadcrumb-container"] (checked 2026-11-24).
     breadcrumbs: ['nav[aria-label*="breadcrumb" i]'],
     // Cart: each item is section[data-automation="lineitem-parentproduct"] with a product-name link
@@ -643,10 +650,13 @@ const STORES = {
     trackingCookie: { name: 'rmStoreGateway', ours: 'wdmEtJMuL1w', other: /atrv:/ },
     adblockCookie: null,
     windowHours: null,
+    // Well.ca serves its cart, checkout and thank-you pages from /index.php?main_page=… (POI-82),
+    // so these patterns are tested against the path plus the query string.
+    pagesInQuery: true,
     pages: {
-      confirm: /checkout_?success|order-?confirm|thank-?you|\/confirmation/i,
-      checkout: /\/checkout/,
-      cart: /\/shopping_cart/,
+      confirm: /main_page=checkout_success|checkout_?success|order-?confirm|thank-?you|\/confirmation/i,
+      checkout: /main_page=checkout|\/checkout/,
+      cart: /main_page=shopping_cart|\/shopping_cart/,
       product: /^\/products\//
     },
     excludedPaths: [
@@ -656,7 +666,8 @@ const STORES = {
     excluded: [
       ['Gift cards', /gift cards?/i]
     ],
-    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([0-9][0-9-]{5,})/i,
+    // Well.ca's numbers mix letters and digits ("Your order number is …").
+    orderNumber: /order\s*(?:#|number|no\.?)\s*(?:is\s*)?:?\s*([0-9][0-9A-Z-]{5,})/i,
     creditNote: 'The eStore says points can take 6–8 weeks to show up.',
     rules: [
       'Everything earns except gift cards.',
@@ -950,9 +961,35 @@ function affiliateInUrl(store, url) {
   return null;
 }
 
-function pageType(store, pathname, search) {
+// POI-84: smooths consentState readings for the card. The store's consent script can write or
+// rewrite its cookie a moment after the page loads (Old Navy's OneTrust showed "pending" for a
+// beat, then "ok"), so a not-accepted reading counts only once the same value has held for
+// minMs. "ok" and null (can't tell) show at once. Until a not-accepted value is confirmed, the
+// card keeps the last confirmed value: null on a fresh page, so no warning flashes.
+function consentGate(minMs = 900) {
+  let shown = null;   // what the card uses
+  let cand = null;    // a not-accepted reading waiting to be confirmed
+  let since = 0;      // when cand was first read
+  return function read(value, now) {
+    if (value !== 'pending' && value !== 'declined') {
+      cand = null;
+      shown = value;
+    } else if (value === shown) {
+      cand = null;
+    } else {
+      if (value !== cand) { cand = value; since = now; }
+      if (now - since >= minMs) { shown = value; cand = null; }
+    }
+    return shown;
+  };
+}
+
+function pageType(store, pathname, search, hash) {
+  // Stores that name the page in the query string (Well.ca's index.php?main_page=…) or in the
+  // hash (Best Buy's /checkout/#/en-ca/…/confirmation) test those too.
+  const target = pathname + (store.pagesInQuery ? search || '' : '') + (store.pagesInHash ? hash || '' : '');
   for (const type of ['confirm', 'checkout', 'cart', 'product']) {
-    if (!store.pages[type].test(pathname)) continue;
+    if (!store.pages[type].test(target)) continue;
     // Some stores use one URL for every payment result: only a successful one counts.
     if (type === 'confirm' && store.confirmQuery && !store.confirmQuery.test(search || '')) continue;
     return type;

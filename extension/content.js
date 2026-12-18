@@ -818,6 +818,12 @@
     if (store.cartNote && (ctx.page === 'cart' || ctx.page === 'checkout')) {
       warnings.push(['', store.cartNote]);
     }
+    // A note the checkout's address calls for (Best Buy: store pickup doesn't earn, POI-83).
+    if (ctx.page === 'checkout' || ctx.page === 'confirm') {
+      const url = location.pathname + location.search + location.hash;
+      const hit = (store.routeNotes || []).find(([re]) => re.test(url));
+      if (hit) warnings.push(['', hit[1]]);
+    }
     if (ctx.preCart.length) {
       // Same compact layout as the category box: a count, a few short names, then what to do.
       const n = ctx.preCart.length;
@@ -1054,6 +1060,13 @@
   // clear the timers and remove the card; the page's next load gets the new version.
   const timers = [];
   let shutDown = false;
+
+  // POI-84: the store's consent script can still be writing its cookie while a new page loads
+  // (Old Navy's thank-you page flashed "Accept cookies to earn" before turning green). Each page
+  // starts with no cookie verdict; "ok" shows at once, a "not accepted" reading only after it
+  // holds for about a second (two reads by the 1 s check below).
+  const consentGateRead = consentGate();
+  const readConsent = () => consentGateRead(consentState(store.key, document.cookie), Date.now());
   function stale() {
     if (shutDown) return true;
     if (chrome.runtime && chrome.runtime.id) return false;
@@ -1117,7 +1130,7 @@
       chrome.runtime.sendMessage({ type: 'orderNumber', storeKey: store.key, orderNumber: detail[1] }).catch(() => {});
     }
 
-    const page = pageType(store, location.pathname, location.search);
+    const page = pageType(store, location.pathname, location.search, location.hash);
 
     let status;
     try {
@@ -1179,7 +1192,7 @@
         ? await itemsAddedBeforeActivation(status.activatedAt) : [],
       cartCheck: walmartCartCheck(page) || linkedCartCheck(page) || await amazonCartCheck(page),
       orderRisk: orderRiskItems(page),
-      consent: consentState(store.key, document.cookie),
+      consent: readConsent(),
       gpc: gpcOn(document.cookie),
       orderLogged: null
     };
@@ -1257,9 +1270,10 @@
   // Store pages change without full reloads, so watch the URL.
   timers.push(setInterval(() => refresh(false), 1000));
   // Answering the store's cookie banner doesn't change the URL: re-check when the saved choice changes.
-  let lastConsent = consentState(store.key, document.cookie);
+  // Read through the gate (POI-84), so a "not accepted" reading only counts once it holds.
+  let lastConsent = readConsent();
   timers.push(setInterval(() => {
-    const c = consentState(store.key, document.cookie);
+    const c = readConsent();
     if (c !== lastConsent) { lastConsent = c; refresh(true); }
   }, 1000));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
@@ -1277,7 +1291,7 @@
 
   // The cart changes in place when you remove or add items; re-check it every few seconds.
   timers.push(setInterval(() => {
-    if (!document.hidden && pageType(store, location.pathname) === 'cart') refresh(true);
+    if (!document.hidden && pageType(store, location.pathname, location.search, location.hash) === 'cart') refresh(true);
   }, 3000));
 
   // ---- A status line on each order in the store's order history (POI-33 Amazon, POI-39 Walmart) ----
