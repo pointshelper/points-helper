@@ -80,6 +80,9 @@
   let lastHref = null;
   let baitResult = null;
   const loggedOrders = new Map(); // confirmation URL -> what to show
+  // POI-87: the first address of the confirmation page you're on. Stores tidy the address after
+  // loading, which used to log the same order a second time; it's one order until you leave the page.
+  let confirmKey = null;
 
   // ---- checks done in the page ---------------------------------------------
 
@@ -1131,6 +1134,7 @@
     }
 
     const page = pageType(store, location.pathname, location.search, location.hash);
+    if (page !== 'confirm') confirmKey = null;
 
     let status;
     try {
@@ -1209,7 +1213,7 @@
     }
 
     if (page === 'confirm') {
-      const key = location.href;
+      const key = confirmKey || (confirmKey = location.href);
       if (!loggedOrders.has(key)) {
         loggedOrders.set(key, { pending: true });
         logOrder(status, status.adblockCookie || ctx.adblockBait).then(num => {

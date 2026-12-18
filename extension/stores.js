@@ -169,7 +169,7 @@ const STORES = {
     key: 'lego',
     name: 'LEGO',
     host: 'lego.com',
-    beta: true,
+    // Out of beta in 0.2.4: a real order (2026-12-18) shows "Points pending" on the eStore.
     site: 'LEGO.com',
     estoreUrl: ESTORE + '/affiliate-details/lego',
     optional: true,
@@ -382,7 +382,7 @@ const STORES = {
     name: 'Samsung',
     host: 'samsung.com',
     site: 'Samsung.com',
-    beta: true,
+    // Out of beta in 0.2.4: a real order (2026-12-18) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/samsung',
     optional: true,
     origins: ['https://*.samsung.com/*'],

@@ -510,6 +510,29 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   updateBadge(tabId, store);
 });
 
+// POI-87: which logged order a confirmation-page log belongs to, or null for a new order.
+// The page logs straight away and again once the number shows, and the address can change in
+// between (stores tidy it), so one order could come in as a row without a number plus one with it.
+// - Same number: the same order. A different number: always a new order.
+// - A log with a number fills a row of this store still without one, logged in the last 30 minutes
+//   (the same address first). POI-70: Uniqlo uses one address for every order, so the address alone
+//   never makes two orders the same after that.
+// - A log without a number joins a recent row of this store (same address, or one still without a
+//   number, or any logged in the last 5 minutes) instead of adding a second one.
+const SAME_ORDER_MS = 30 * 60 * 1000;
+const JUST_LOGGED_MS = 5 * 60 * 1000;
+function sameOrder(orders, storeKey, msg, now) {
+  const mine = orders.filter(o => o.store === storeKey);
+  const recent = o => now - o.at < SAME_ORDER_MS;
+  if (msg.orderNumber) {
+    const same = mine.find(o => o.orderNumber === msg.orderNumber);
+    if (same) return same;
+    const open = mine.filter(o => !o.orderNumber && recent(o));
+    return open.find(o => o.url === msg.url) || open[0] || null;
+  }
+  return mine.find(o => recent(o) && (o.url === msg.url || !o.orderNumber || now - o.at < JUST_LOGGED_MS)) || null;
+}
+
 // ---- messages from content script and popup --------------------------------
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -525,14 +548,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true });
     } else if (msg.type === 'order' && store) {
       const orders = await getAll('orders', []);
-      // POI-70: some stores (Uniqlo) use the same confirmation address for every order, so the
-      // address only counts as the same order within a few minutes of logging it (the page sends
-      // twice: straight away, then with the number). A different number is always a new order.
-      const SAME_VISIT_MS = 15 * 60 * 1000;
-      const existing = orders.find(o => o.store === store.key && (
-        (msg.orderNumber && o.orderNumber === msg.orderNumber) ||
-        (o.url === msg.url && Date.now() - o.at < SAME_VISIT_MS &&
-          !(msg.orderNumber && o.orderNumber && o.orderNumber !== msg.orderNumber))));
+      const existing = sameOrder(orders, store.key, msg, Date.now());
       if (existing) {
         if (!existing.orderNumber && msg.orderNumber) {
           existing.orderNumber = msg.orderNumber;
