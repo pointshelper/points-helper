@@ -672,7 +672,8 @@ const STORES = {
   // cid is generic here, so Aeroplan is matched on sv_campaign_id. The Awin MasterTag keeps the click
   // (the landing's awc) in _aw_sn_30945 (with sn=1) or _aw_m_30945.
   // shop.lululemon.com is shared with the US store: only /en-ca/ and /fr-ca/ pages count (region).
-  // Confirmation page not seen yet (needs a real order): pages.confirm is a best guess.
+  // Confirmation page seen on a real order (2026-12-17, POI-80): checkout/review -> /en-ca/order/c<digits>,
+  // titled "Order Confirmation", text "Your lululemon order #c… has been placed".
   lululemon: {
     key: 'lululemon',
     name: 'Lululemon',
@@ -681,7 +682,7 @@ const STORES = {
     region: { paths: ['/en-ca/', '/fr-ca/'] },
     site: 'Lululemon.com',
     homeUrl: 'https://shop.lululemon.com/en-ca/',
-    beta: true,
+    // Out of beta in 0.2.2: a real order (2026-12-17) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/lululemon',
     optional: true,
     origins: ['https://*.lululemon.com/*'],
@@ -696,8 +697,9 @@ const STORES = {
     adblockCookie: null,
     windowHours: null,
     pages: {
-      // Best guess until a real order: checkout is /en-ca/shop/checkout(/shipping|/payment|/review).
-      confirm: /order-?confirm|thank-?you|\/confirmation|\/order-?complete/i,
+      // Checkout is /en-ca/shop/checkout(/shipping|/payment|/review); after "Place order" the
+      // confirmation is /en-ca/order/c<digits> (seen on a real order, POI-80).
+      confirm: /^\/(en|fr)-ca\/order\/c?\d{6,}\/?$|order-?confirm|thank-?you|\/confirmation|\/order-?complete/i,
       checkout: /\/shop\/checkout/,
       cart: /\/shop\/mybag/,
       product: /^\/(en|fr)-ca\/p\//
@@ -738,7 +740,7 @@ const STORES = {
     region: { paths: ['/ca/'], cookie: /(?:^|;\s*)(?:site_locale=ca|current_country=ca)(?:;|$)/i },
     site: 'Sephora.com/ca',
     homeUrl: 'https://www.sephora.com/ca/en/',
-    beta: true,
+    // Out of beta in 0.2.2: a real order (2026-12-15) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/sephora',
     optional: true,
     origins: ['https://*.sephora.com/*'],

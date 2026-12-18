@@ -391,33 +391,39 @@ async function markArrived(o, points, clear) {
   if (!clear) maybeAskReview(true);
 }
 
-// POI-73: one small note asking for a Chrome Web Store review, shown once ever: right after you mark
-// points arrived, at your third tracked order, or 14 days after install with at least one tracked order.
+// POI-73: a small note asking for a Chrome Web Store review. It shows (here and on the store card)
+// once you've marked points arrived, have 3 tracked orders, or 14 days after install with at least one
+// tracked order, and keeps showing until you click "Leave a review" or close it with ×.
 // A plain link: no reward, and no asking for a particular rating.
+// Saved as review: { eligible } once marking points arrived (or the testing button) qualifies you,
+// and { answer: 'reviewed' | 'closed' } once answered.
 const REVIEW_URL = 'https://chromewebstore.google.com/detail/ekngfhnjmlapahlimppmandopdncagbg/reviews';
 const REVIEW_AFTER_DAYS = 14;
 
 async function maybeAskReview(justArrived) {
   const box = document.getElementById('review');
   if (box.childElementCount) return;
-  const { review, installedAt } = await chrome.storage.local.get(['review', 'installedAt']);
-  if (review && review.shownAt) return;
+  let { review, installedAt } = await chrome.storage.local.get(['review', 'installedAt']);
+  review = review || {};
+  if (review.answer) return;
+  if (justArrived && !review.eligible) {
+    review = { eligible: true };
+    await chrome.storage.local.set({ review });
+  }
   const orders = (await chrome.runtime.sendMessage({ type: 'orders' })) || [];
   const tracked = orders.filter(o => o.state === 'active').length;
   const days = installedAt ? (Date.now() - installedAt) / 86400000 : 0;
-  if (!(justArrived || tracked >= 3 || (tracked >= 1 && days >= REVIEW_AFTER_DAYS))) return;
-  // Shown counts as asked: it won't come back, whatever you click.
-  await chrome.storage.local.set({ review: { shownAt: Date.now() } });
+  if (!(review.eligible || tracked >= 3 || (tracked >= 1 && days >= REVIEW_AFTER_DAYS))) return;
   const close = answer => {
-    chrome.storage.local.set({ review: { shownAt: Date.now(), answer } });
+    chrome.storage.local.set({ review: { eligible: true, answer, at: Date.now() } });
     box.replaceChildren();
   };
   box.replaceChildren(h('div', { className: 'review' },
+    h('button', { className: 'close', textContent: '×', title: 'Close', ariaLabel: 'Close', onclick: () => close('closed') }),
     h('b', {}, 'Enjoying Points Helper?'),
     'A short review on the Chrome Web Store helps other Aeroplan members find it.',
     h('div', { className: 'row' },
-      h('a', { href: REVIEW_URL, target: '_blank', rel: 'noopener', textContent: 'Leave a review', onclick: () => close('reviewed') }),
-      h('button', { textContent: 'Don’t ask again', onclick: () => close('no') }))
+      h('a', { href: REVIEW_URL, target: '_blank', rel: 'noopener', textContent: 'Leave a review', onclick: () => close('reviewed') }))
   ));
   // It sits at the top: after "Points arrived?" lower down, scroll up so it's seen.
   if (justArrived) window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -485,15 +491,15 @@ function buildMenu() {
         showCurrent();
       }
     }) : null,
-    // Testing tool, unpacked copy only (like Reset): the review note shows once ever, so bring it back to check it.
+    // Testing tool, unpacked copy only (like Reset): once answered the review note is gone, so bring it back to check it.
     !('update_url' in chrome.runtime.getManifest()) ? h('button', {
       textContent: 'Show review note again',
-      title: 'For testing: forget that the review note was shown',
+      title: 'For testing: forget your answer and show the review note again, skipping the order and day rules',
       onclick: async () => {
         menu.hidden = true;
-        await chrome.storage.local.remove('review');
+        await chrome.storage.local.set({ review: { eligible: true } });
         document.getElementById('review').replaceChildren();
-        maybeAskReview(true);
+        maybeAskReview(false);
       }
     }) : null,
     // POI-55: a copy of the order log as a file, to bring back after a reinstall or on another computer.

@@ -558,7 +558,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const orders = await getAll('orders', []);
       const known = orders.some(o => o.store === store.key && o.orderNumber === msg.orderNumber);
       const o = !known && orders.find(x => x.store === store.key && !x.orderNumber &&
-        Date.now() - x.at < 24 * 60 * 60 * 1000);
+        Date.now() - x.at < 24 * 60 * 60 * 1000 && (!msg.at || x.at === msg.at)); // at: POI-65 Your Orders
       if (o) {
         o.orderNumber = msg.orderNumber;
         await chrome.storage.local.set({ orders });

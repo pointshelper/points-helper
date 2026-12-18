@@ -23,6 +23,7 @@
   let root = null;
   let expanded = false;
   let rulesOpen = false; // "What counts" stays open across redraws until you close it
+  let reviewAsk = null; // POI-73 review note on the card: null not checked yet, 'show', or 'done'
 
   // Where the pill sits, if the user dragged it: { right, top } in px from the window's top-right.
   // Saved for all stores; double-click the pill to put it back.
@@ -669,6 +670,16 @@
     .btn.primary { background: #0F6E56; border-color: #0F6E56; color: #fff; }
     .btn.primary:hover { background: #0b5a46; }
     a { color: inherit; }
+    .review { position: relative; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #E1F5EE; border: 1px solid #c6eadb;
+      font-size: 12px; color: #085041; }
+    .review b { display: block; font-weight: 600; margin-bottom: 2px; padding-right: 18px; } /* room for the × */
+    .review .row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+    .review a { padding: 6px 10px; border-radius: 8px; background: #0F6E56; color: #fff; text-decoration: none; font-weight: 500; }
+    .review a:hover { background: #0b5a46; }
+    .review button { border: 0; background: none; padding: 0; color: #085041; font: inherit; font-size: 11px; cursor: pointer; }
+    .review button:hover { text-decoration: underline; }
+    .review .close { position: absolute; top: 6px; right: 8px; font-size: 16px; line-height: 1; color: #5c8f80; }
+    .review .close:hover { color: #085041; text-decoration: none; }
   `;
 
   const LABEL = {
@@ -708,6 +719,42 @@
     if (host) host.remove();
     host = null;
     root = null;
+  }
+
+  // POI-73: the same review note as the popup, with the same rules: it shows once you qualify
+  // (3 tracked orders, 14 days with one, or points marked arrived in the popup) and keeps showing
+  // until you click "Leave a review" or close it with ×, here or in the popup.
+  const REVIEW_URL = 'https://chromewebstore.google.com/detail/ekngfhnjmlapahlimppmandopdncagbg/reviews';
+  const REVIEW_AFTER_DAYS = 14;
+  async function checkReview() {
+    try {
+      const { review, installedAt } = await chrome.storage.local.get(['review', 'installedAt']);
+      const r = review || {};
+      let show = false;
+      if (!r.answer) {
+        const orders = (await chrome.runtime.sendMessage({ type: 'orders' })) || [];
+        const tracked = orders.filter(o => o.state === 'active').length;
+        const days = installedAt ? (Date.now() - installedAt) / 86400000 : 0;
+        show = !!(r.eligible || tracked >= 3 || (tracked >= 1 && days >= REVIEW_AFTER_DAYS));
+      }
+      const was = reviewAsk;
+      reviewAsk = show ? 'show' : 'done';
+      if (was !== reviewAsk) refresh(true);
+    } catch (e) { reviewAsk = 'done'; }
+  }
+  function reviewNote() {
+    if (reviewAsk !== 'show') return null;
+    const close = answer => {
+      chrome.storage.local.set({ review: { eligible: true, answer, at: Date.now() } });
+      reviewAsk = 'done';
+      refresh(true);
+    };
+    return el('div', { class: 'review' },
+      el('button', { class: 'close', title: 'Close', 'aria-label': 'Close', onclick: () => close('closed') }, '×'),
+      el('b', {}, 'Enjoying Points Helper?'),
+      'A short review on the Chrome Web Store helps other Aeroplan members find it.',
+      el('div', { class: 'row' },
+        el('a', { href: REVIEW_URL, target: '_blank', rel: 'noopener', onclick: () => close('reviewed') }, 'Leave a review')));
   }
 
   function activate() {
@@ -923,7 +970,8 @@
         el('button', { class: 'btn' + (active && !stale ? '' : ' primary'), onclick: activate },
           active ? 'Activate again' : 'Activate on the eStore'),
         active ? null : el('div', { class: 'small' }, 'Opens the eStore page for ' + store.name +
-          '. Click “Shop and earn” there and you’ll come back here.')
+          '. Click “Shop and earn” there and you’ll come back here.'),
+        reviewNote()
       ));
     }
 
@@ -1205,6 +1253,7 @@
     }
   });
 
+  checkReview();
   // Store pages change without full reloads, so watch the URL.
   timers.push(setInterval(() => refresh(false), 1000));
   // Answering the store's cookie banner doesn't change the URL: re-check when the saved choice changes.
@@ -1216,6 +1265,8 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.track) refresh(true);
+    // Answered or reset in the popup or another tab: check again.
+    if (area === 'local' && changes.review) checkReview();
     // After Reset, this tab may prompt again.
     if (area === 'session' && changes.resetAt) {
       sessionStorage.removeItem(PROMPT_CLOSED_KEY);
@@ -1243,7 +1294,8 @@
         const m = e && e.textContent.match(/\d{3}-\d{7}-\d{7}/);
         return m ? m[0] : null;
       },
-      anchor: card => card.querySelector('.order-header')
+      anchor: card => card.querySelector('.order-header'),
+      fillsMissing: true // POI-65
     },
     // Walmart's class names are generated, so only its test ids are used. One order can have
     // several groups (one per delivery); the line goes on the first.
@@ -1264,12 +1316,35 @@
   const CLAIM_AFTER_DAYS = 14;
   const lineRoots = new WeakMap();
   let orderLog = null; // order number (digits only) → logged order
+  let missingNumbers = []; // orders saved in the last day without a number (POI-65)
   let ordersObserver = null;
   let ordersTimer = null;
 
   async function loadOrderLog() {
     const list = (await chrome.runtime.sendMessage({ type: 'orders' }).catch(() => null)) || [];
     orderLog = new Map(list.filter(o => o.store === store.key && o.orderNumber).map(o => [digits(o.orderNumber), o]));
+    missingNumbers = list.filter(o => o.store === store.key && !o.orderNumber && Date.now() - o.at < 24 * 60 * 60 * 1000);
+  }
+
+  // POI-65: Amazon's thank-you page doesn't always show the order number. On Your Orders, the top
+  // order's number goes to the order saved without one, if both were placed the same day. Only the
+  // top order is used, never a number already in the log, and nothing leaves the device.
+  const sameDay = (text, at) => {
+    const d = new Date(at);
+    return ['en-CA', 'en-US', 'fr-CA'].some(loc =>
+      text.includes(d.toLocaleDateString(loc, { month: 'long', day: 'numeric', year: 'numeric' })));
+  };
+  function fillMissingNumber() {
+    if (!ordersPage || !ordersPage.fillsMissing || !missingNumbers.length || !orderLog) return;
+    const card = document.querySelector(ordersPage.cards);
+    const num = card && ordersPage.number(card);
+    if (!num) return; // not loaded (or still encrypted) yet: the observer calls again
+    if (orderLog.has(digits(num))) { missingNumbers = []; return; }
+    const header = ordersPage.anchor(card);
+    const text = ((header && header.innerText) || '').replace(/\s+/g, ' ');
+    const o = missingNumbers.find(x => sameDay(text, x.at));
+    missingNumbers = []; // one try per page load
+    if (o) chrome.runtime.sendMessage({ type: 'orderNumber', storeKey: store.key, orderNumber: num, at: o.at }).catch(() => {});
   }
 
   // What we know about the order, in the same words as the popup: "Tracked" only where the store's
@@ -1291,6 +1366,7 @@
   function annotateOrderCards() {
     if (stale()) { if (ordersObserver) ordersObserver.disconnect(); return; }
     if (!orderLog || !ordersPage) return;
+    fillMissingNumber();
     const seen = new Set();
     for (const card of document.querySelectorAll(ordersPage.cards)) {
       const header = ordersPage.anchor(card);
