@@ -364,7 +364,9 @@ const STORES = {
     excluded: [
       ['Gift cards', /gift cards?/i]
     ],
-    orderNumber: /order\s*(?:#|number|no\.?)\s*:?\s*([A-Z0-9][A-Z0-9-]{5,})/i,
+    // Real order (2026-12-18, POI-88): /en/checkout/confirmation?…&paymentStatus=PAID, text
+    // "We have received your order n°CA…". French pages say "commande n°".
+    orderNumber: /(?:order|commande)\s*(?:#|number|num[ée]ro|n\s*[°º]|no\.?)\s*:?\s*([A-Z0-9][A-Z0-9-]{5,})/i,
     rules: [
       'Everything earns except gift cards.',
       'Accept cookies on Decathlon’s banner: declining them stops the points.',
@@ -636,7 +638,7 @@ const STORES = {
     host: 'well.ca',
     site: 'Well.ca',
     homeUrl: 'https://well.ca/',
-    beta: true,
+    // Out of beta in 0.2.5: a real order (2026-12-18) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/wellca',
     optional: true,
     origins: ['https://*.well.ca/*'],

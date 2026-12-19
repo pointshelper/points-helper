@@ -36,6 +36,6 @@ No GitHub account? Post in [r/PointsHelper](https://www.reddit.com/r/PointsHelpe
 
 ## The code
 
-The [`extension`](extension) folder has the code for the version on the Chrome Web Store (0.2.4), so you can check what it does. It's shared for transparency, not as open source.
+The [`extension`](extension) folder has the code for the version on the Chrome Web Store (0.2.5), so you can check what it does. It's shared for transparency, not as open source.
 
 Not affiliated with Aeroplan or Air Canada.
