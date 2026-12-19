@@ -271,7 +271,7 @@ const STORES = {
     key: 'bestbuy',
     name: 'Best Buy',
     host: 'bestbuy.ca',
-    beta: true,
+    // Out of beta in 0.2.6: a real order (2026-12-18) shows "Points pending" on the eStore.
     site: 'BestBuy.ca',
     estoreUrl: ESTORE + '/affiliate-details/best_buy',
     optional: true,
@@ -339,7 +339,7 @@ const STORES = {
     key: 'decathlon',
     name: 'Decathlon',
     host: 'decathlon.ca',
-    beta: true,
+    // Out of beta in 0.2.6: a real order (2026-12-18) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/decathlon',
     optional: true,
     origins: ['https://*.decathlon.ca/*'],
@@ -438,7 +438,7 @@ const STORES = {
     hostMatch: /^(www|secure-www)\.gapcanada\.ca$/,
     site: 'GapCanada.ca',
     homeUrl: 'https://www.gapcanada.ca/',
-    beta: true,
+    // Out of beta in 0.2.6: a real order (2026-12-18) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/gap',
     optional: true,
     origins: ['https://*.gapcanada.ca/*'],
@@ -488,7 +488,7 @@ const STORES = {
     cookieDomain: 'gapcanada.ca',
     site: 'OldNavy.ca',
     homeUrl: 'https://oldnavy.gapcanada.ca/',
-    beta: true,
+    // Out of beta in 0.2.6: a real order (2026-12-18) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/old_navy',
     optional: true,
     origins: ['https://*.gapcanada.ca/*'],

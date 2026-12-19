@@ -533,6 +533,70 @@ function sameOrder(orders, storeKey, msg, now) {
   return mine.find(o => recent(o) && (o.url === msg.url || !o.orderNumber || now - o.at < JUST_LOGGED_MS)) || null;
 }
 
+// ---- apply updates sooner --------------------------------------------------
+
+// Chrome downloads a new version in the background but only installs it once Points Helper is
+// idle, which for many people means the next browser restart. When an update is waiting, restart
+// Points Helper ourselves, but not in the middle of something: an Activate click still on its way
+// back from the eStore, an order just logged, the popup open, or a store page in front of you.
+const UPDATE_RETRY_MIN = 1;            // look again this often while busy
+const UPDATE_MAX_WAIT = 2 * HOUR;      // after this, a store tab left open no longer holds it back
+const RECENT_ORDER_MS = 3 * 60 * 1000; // the order page may still be sending its order number
+
+async function updateBusy(waitingSince) {
+  const pending = await getAll('returnTo', null);
+  if (pending && Date.now() - pending.at < RETURN_WINDOW) return true;
+  const orders = await getAll('orders', []);
+  if (orders.some(o => Date.now() - o.at < RECENT_ORDER_MS)) return true;
+  if (chrome.runtime.getContexts) {
+    const popups = await chrome.runtime.getContexts({ contextTypes: ['POPUP'] }).catch(() => []);
+    if (popups.length) return true;
+  }
+  if (Date.now() - waitingSince < UPDATE_MAX_WAIT) {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    if (tab && tab.url && Object.values(STORES).some(s => s.matches.some(m => matchPattern(m, tab.url)))) return true;
+  }
+  return false;
+}
+
+// Enough of Chrome's match patterns for the store list: https://*.host/path*
+function matchPattern(pattern, href) {
+  let url;
+  try { url = new URL(href); } catch (e) { return false; }
+  const m = /^(\w+):\/\/([^/]+)(\/.*)$/.exec(pattern);
+  if (!m || url.protocol !== m[1] + ':') return false;
+  const host = m[2];
+  const hostOk = host.startsWith('*.') ? (url.hostname === host.slice(2) || url.hostname.endsWith(host.slice(1)))
+    : url.hostname === host;
+  const path = new RegExp('^' + m[3].replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+  return hostOk && path.test(url.pathname + url.search);
+}
+
+async function applyUpdateWhenIdle() {
+  const { updateWaitingSince } = await chrome.storage.session.get('updateWaitingSince');
+  if (!updateWaitingSince) return;
+  if (await updateBusy(updateWaitingSince)) {
+    chrome.alarms.create('applyUpdate', { delayInMinutes: UPDATE_RETRY_MIN });
+    return;
+  }
+  await chrome.storage.session.remove('updateWaitingSince');
+  chrome.runtime.reload();
+}
+
+chrome.runtime.onUpdateAvailable.addListener(async () => {
+  const { updateWaitingSince } = await chrome.storage.session.get('updateWaitingSince');
+  if (!updateWaitingSince) await chrome.storage.session.set({ updateWaitingSince: Date.now() });
+  applyUpdateWhenIdle();
+});
+
+// Chrome looks for new versions by itself every few hours; Points Helper doesn't ask it to.
+// An "updateCheck" alarm from an early 0.2.6 test copy is cleared here.
+chrome.runtime.onInstalled.addListener(() => chrome.alarms.clear('updateCheck'));
+
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === 'applyUpdate') applyUpdateWhenIdle();
+});
+
 // ---- messages from content script and popup --------------------------------
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
