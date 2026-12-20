@@ -95,6 +95,17 @@
   .notplanned .c { background: var(--tile); color: var(--tile-ink); padding: 5px 11px; border-radius: 999px;
     font-size: 13px; font-weight: 600; text-decoration: none; }
   .notplanned a.c:hover { filter: brightness(.95); }
+  .stores { margin-top: -44px; background: var(--card); border-radius: 18px; padding: 16px; box-shadow: var(--shadow); }
+  .stores h2 { font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; gap: 8px; }
+  .stores h2 i { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--d-next); }
+  .stores h2 .n { margin-left: auto; color: var(--soft); font-weight: 500; font-size: 13px; }
+  .stores .s { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .stores ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .stores li { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .stores li img { width: 18px; height: 18px; border-radius: 4px; }
+  .stores li img.dark { background: #1f1f1f; padding: 1px; }
+  .stores li small { padding: 1px 7px; border-radius: 999px; font-size: 11px; background: var(--k-idea); color: var(--k-idea-ink); }
+  .stores + .board { margin-top: 14px; }
   footer { margin: 28px 0 40px; color: var(--soft); font-size: 13px; }
 </style>
 </head>
@@ -114,6 +125,7 @@
 </div></div>
 
 <div class="in">
+  <section class="stores"><h2><i></i>Supported stores<span class="n">15</span></h2><div class="s">Points Helper works at these Aeroplan eStore partners today. Beta stores work too; we're waiting for a first order's points to confirm them.</div><ul><li><img src="stores/amazon.png" alt="">Amazon.ca</li><li><img src="stores/apple.png" alt="">Apple <small>Beta</small></li><li><img src="stores/bestbuy.png" alt="">Best Buy</li><li><img src="stores/decathlon.png" alt="">Decathlon</li><li><img src="stores/gap.png" alt="">Gap</li><li><img src="stores/hm.png" alt="">H&amp;M</li><li><img src="stores/lego.png" alt="">LEGO</li><li><img src="stores/lululemon.png" alt="" class="dark">Lululemon</li><li><img src="stores/marriott.png" alt="">Marriott <small>Beta</small></li><li><img src="stores/oldnavy.png" alt="">Old Navy</li><li><img src="stores/samsung.png" alt="">Samsung</li><li><img src="stores/sephora.png" alt="">Sephora</li><li><img src="stores/uniqlo.png" alt="">Uniqlo</li><li><img src="stores/walmart.png" alt="">Walmart.ca</li><li><img src="stores/wellca.png" alt="">Well.ca</li></ul></section>
   <div class="board">
     <section class="col" data-col="submitted"><h2><i style="background:var(--d-sub)"></i>Submitted<span class="n"></span></h2><div class="s">Not decided yet</div></section>
     <section class="col" data-col="planned"><h2><i style="background:var(--d-plan)"></i>Planned<span class="n"></span></h2><div class="s">We'll do it</div></section>

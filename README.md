@@ -12,6 +12,18 @@ Free. Works in Chrome, Edge, Brave and Arc. It's still in beta, so please report
 
 **[r/PointsHelper](https://www.reddit.com/r/PointsHelper/)**: updates, questions, tips and store requests on Reddit.
 
+## Supported stores
+
+| | | |
+|---|---|---|
+| <img src="site/stores/amazon.png" width="16" height="16" alt=""> Amazon.ca | <img src="site/stores/apple.png" width="16" height="16" alt=""> Apple *(beta)* | <img src="site/stores/bestbuy.png" width="16" height="16" alt=""> Best Buy |
+| <img src="site/stores/decathlon.png" width="16" height="16" alt=""> Decathlon | <img src="site/stores/gap.png" width="16" height="16" alt=""> Gap | <img src="site/stores/hm.png" width="16" height="16" alt=""> H&M |
+| <img src="site/stores/lego.png" width="16" height="16" alt=""> LEGO | <img src="site/stores/lululemon.png" width="16" height="16" alt=""> Lululemon | <img src="site/stores/marriott.png" width="16" height="16" alt=""> Marriott *(beta)* |
+| <img src="site/stores/oldnavy.png" width="16" height="16" alt=""> Old Navy | <img src="site/stores/samsung.png" width="16" height="16" alt=""> Samsung | <img src="site/stores/sephora.png" width="16" height="16" alt=""> Sephora |
+| <img src="site/stores/uniqlo.png" width="16" height="16" alt=""> Uniqlo | <img src="site/stores/walmart.png" width="16" height="16" alt=""> Walmart.ca | <img src="site/stores/wellca.png" width="16" height="16" alt=""> Well.ca |
+
+Beta stores work too: they're waiting for a first order's points to confirm them. Want another store? [Request it](https://github.com/pointshelper/points-helper/issues/new?template=store_request.yml).
+
 ## Report a bug or ask for a store
 
 [Open an issue](https://github.com/pointshelper/points-helper/issues/new/choose) and pick a template:
