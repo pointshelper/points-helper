@@ -593,7 +593,7 @@ const STORES = {
     host: 'hm.com',
     site: 'HM.com',
     homeUrl: 'https://www2.hm.com/en_ca/index.html',
-    beta: true,
+    // Out of beta in 0.2.7: a real order (2026-12-19) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/hm',
     optional: true,
     origins: ['https://*.hm.com/*'],
