@@ -18,7 +18,7 @@ const SHORT_NOTE = {
   bestbuy: 'Only some categories earn: no computers, phones, TVs, games, Apple or Bose. Accept Best Buy’s cookies.',
   decathlon: 'Everything earns except gift cards. Accept Decathlon’s cookies, or the points won’t track.',
   lego: 'An Insiders (VIP) reward or perk in the order cancels all the points. Accept LEGO’s cookies.',
-  marriott: 'Book a regular rate: member offers, packages and negotiated rates don’t earn. Points come after check-out.',
+  marriott: 'Book a regular rate: member offers, packages, negotiated rates and Autograph Collection hotels don’t earn. Points come after check-out.',
   samsung: 'Memory cards, SSDs, USB drives and EPP orders don’t earn. Pause your ad blocker before clicking “Shop and earn”.',
   gap: 'Everything earns except gift cards and a few collaborations (Dapper Dan, LoveShackFancy, Hill City).',
   oldnavy: 'Everything earns except gift cards. The part paid with Navyist Rewards points doesn’t earn.',

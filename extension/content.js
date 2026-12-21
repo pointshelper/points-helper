@@ -169,6 +169,57 @@
       });
   }
 
+  // Hotel bookings (Marriott, POI-96): the hotel, the points box, the special-rate code and the
+  // chosen rate. Returns { bad: [...], notes: [...] }; bad means the stay won't earn.
+  function stayCheck(page) {
+    const sc = store.stayCheck;
+    const out = { bad: [], notes: [] };
+    if (!sc || (page !== 'product' && page !== 'checkout')) return out;
+    const clean = t => (t || '').replace(/\s+/g, ' ').trim();
+    // Hotel name: title, headings and the brand logo's alt text in the header.
+    const names = [document.title];
+    for (const e of document.querySelectorAll('h1, h2, [class*="hotel-name" i], [class*="property-name" i], header img[alt]')) {
+      names.push(e.tagName === 'IMG' ? e.alt : e.textContent);
+    }
+    const nameText = clean(names.join(' | '));
+    const hotel = sc.hotels.find(([, re]) => re.test(nameText));
+    if (hotel) out.bad.push('This hotel doesn’t earn Aeroplan points. The eStore excludes ' + hotel[0] + ' (based on the hotel name).');
+    // "Use Points/Awards" ticked, or a points search in the address.
+    const box = [...document.querySelectorAll('input[type="checkbox"]')].find(i => {
+      const lab = i.closest('label') || (i.id && [...document.querySelectorAll('label[for]')].find(l => l.htmlFor === i.id)) || i.parentElement;
+      return lab && sc.pointsBox.test(lab.textContent);
+    });
+    if ((box && box.checked) || /[?&]useRewardsPoints=true/i.test(location.search)) out.bad.push(sc.pointsNote);
+    // Special Rates: anything other than "Lowest Regular Rate" is a code (corporate, government, AAA…).
+    const label = [...document.querySelectorAll('span, div, label, p, h3, h4, dt')]
+      .find(e => e.children.length === 0 && sc.specialRates.test(clean(e.textContent)));
+    if (label && label.parentElement) {
+      const val = clean(label.parentElement.textContent).replace(/^special rates\s*/i, '');
+      if (val && !sc.regularRate.test(val)) out.bad.push(sc.specialNote);
+    }
+    // The chosen rate is named on the guest-info page only (the rate list shows every rate).
+    if (page === 'checkout') {
+      const rates = [...document.querySelectorAll('a, button, span, p, div')]
+        .filter(e => e.children.length === 0)
+        .map(e => clean(e.textContent))
+        .filter(t => t.length > 3 && t.length < 70 && /\b(rate|package|offer)\b/i.test(t) &&
+          !sc.specialRates.test(t) && !sc.regularRate.test(t));
+      // The rate-details button holds the chosen rate's name, whatever it is ("2K Everyday" has no
+      // "rate" or "offer" in it). Seen on reviewguestinformation.mi, 2026-12-20.
+      if (sc.rateName) {
+        for (const e of document.querySelectorAll(sc.rateName)) {
+          const t = clean(e.textContent);
+          if (t && t.length < 90) rates.push(t);
+        }
+      }
+      for (const [re, msg] of sc.rates) {
+        if (rates.some(t => re.test(t)) && !out.bad.includes(msg)) out.bad.push(msg);
+      }
+      if (!out.bad.length && rates.some(t => sc.memberRate.test(t))) out.notes.push(sc.memberNote);
+    }
+    return out;
+  }
+
   function excludedCategory() {
     // Pages that never earn, known from the address alone (LEGO gift cards have no breadcrumb).
     const pathHit = (store.excludedPaths || []).find(([, re]) => re.test(location.pathname));
@@ -817,6 +868,7 @@
     if (ctx.excluded) {
       warnings.push(['', ctx.excluded]);
     }
+    for (const note of ctx.stay.notes) warnings.push(['', note]);
     // A store-wide rule worth seeing before paying (Apple's lifetime limits per model).
     if (store.cartNote && (ctx.page === 'cart' || ctx.page === 'checkout')) {
       warnings.push(['', store.cartNote]);
@@ -895,7 +947,7 @@
             : cc.excluded.length + ' of ' + cc.total + ' cart items won’t earn' };
           sub = onNote;
         } else if (ctx.excluded) {
-          look = { ...warn, head: 'This item won’t earn' };
+          look = { ...warn, head: ctx.excludedHead || 'This item won’t earn' };
           sub = onNote;
         }
       }
@@ -1007,7 +1059,7 @@
         text = (active ? onWord : label) + ' · ' + cc.unknown + ' cart item' + (cc.unknown === 1 ? '' : 's') + ' not checked';
         pillColor = '#b26a00';
       } else if (ctx.excluded) {
-        text = (active ? onWord : label) + ' · This item won’t earn';
+        text = (active ? onWord : label) + ' · ' + (ctx.excludedHead || 'This item won’t earn');
         pillColor = '#b26a00';
       } else if (warnings.length && active) {
         text = label + ' · ' + warnings.length + ' note' + (warnings.length > 1 ? 's' : '');
@@ -1192,6 +1244,7 @@
       page,
       adblockBait: await detectAdblockBait(),
       excluded: page === 'product' ? excludedCategory() : null,
+      stay: stayCheck(page),
       preCart: status.state === 'active' && (page === 'cart' || page === 'checkout')
         ? await itemsAddedBeforeActivation(status.activatedAt) : [],
       cartCheck: walmartCartCheck(page) || linkedCartCheck(page) || await amazonCartCheck(page),
@@ -1201,12 +1254,19 @@
       orderLogged: null
     };
 
+    // A hotel stay that won't earn reads like an item that won't earn, with its own words.
+    if (ctx.stay.bad.length && !ctx.excluded) {
+      ctx.excluded = ctx.stay.bad.join(' ');
+      ctx.excludedHead = 'This booking won’t earn';
+    }
+
     // Open the card by itself when cart items won't earn, unless you closed it for these same items.
     const cc = ctx.cartCheck;
     ctx.problemKey = ctx.orderRisk.length ? 'orderrisk:' + ctx.orderRisk.sort().join(',')
       : ctx.consent === 'declined' ? 'consent:declined'
       : ctx.preCart.length ? 'precart:' + ctx.preCart.map(i => i.asin).sort().join(',')
       : cc && cc.excluded.length ? 'walmartcart:' + cc.excluded.map(i => i.id).sort().join(',')
+      : ctx.stay.bad.length ? 'stay:' + ctx.stay.bad.join('|')
       : null;
     if (ctx.problemKey && !expanded && sessionStorage.getItem(PROBLEM_KEY) !== ctx.problemKey) {
       expanded = true;
@@ -1243,7 +1303,7 @@
       reportIssue('bad', cc.excluded.length === cc.total ? 'nothing in your cart earns'
         : cc.excluded.length + ' of ' + cc.total + ' cart items won’t earn');
     } else if (ctx.excluded) {
-      reportIssue('warn', 'this item won’t earn');
+      reportIssue('warn', (ctx.excludedHead || 'This item won’t earn').toLowerCase());
     } else {
       reportIssue(null);
     }
@@ -1280,6 +1340,16 @@
     const c = readConsent();
     if (c !== lastConsent) { lastConsent = c; refresh(true); }
   }, 1000));
+  // Hotel pages change in place (points box, special rates, late-loading hotel name): re-check (POI-96).
+  if (store.stayCheck) {
+    let lastStay = '';
+    timers.push(setInterval(() => {
+      if (document.hidden) return;
+      const st = stayCheck(pageType(store, location.pathname, location.search, location.hash));
+      const sig = st.bad.join('|') + '#' + st.notes.join('|');
+      if (sig !== lastStay) { lastStay = sig; refresh(true); }
+    }, 1500));
+  }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.track) refresh(true);

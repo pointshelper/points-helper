@@ -254,11 +254,51 @@ const STORES = {
     breadcrumbs: [],
     excluded: [],
     orderNumber: /confirmation\s*(?:#|number|no\.?)\s*:?\s*([0-9]{6,})/i,
+    // Rate, points and hotel checks on the rate list and guest-info pages (POI-96). The exclusions
+    // are the eStore's Marriott list as of 2026-12-20. Page details seen on a real search that day:
+    // the header shows the hotel name, "Special Rates" reads "Lowest Regular Rate" unless a code is
+    // picked, a "Use Points/Awards" box, and the guest-info page names the chosen rate
+    // ("Flexible Rate", "Member Flexible Rate").
+    stayCheck: {
+      hotels: [
+        ['Autograph Collection hotels', /autograph collection/i],
+        ['Royalton resorts', /royalton/i],
+        ['Planet Hollywood resorts', /planet hollywood/i],
+        ['Atlantis', /\batlantis\b/i],
+        ['Bulgari Hotel London', /bulgari hotel,?\s*london/i],
+        ['The Ritz London', /\bthe ritz london\b/i],
+        ['The Cosmopolitan of Las Vegas', /\bcosmopolitan\b.*las vegas/i],
+        ['Grand Lido Negril', /grand lido negril/i],
+        ['Mystique Holbox', /mystique holbox/i],
+        ['Moxy Rust', /\bmoxy rust\b/i],
+        ['Jesse Jones Rotary Conference Center', /jesse jones rotary/i],
+        ['two Protea hotels in Zanzibar', /protea hotel (amani beach|mbweni)/i],
+        ['some Fairfield Inn & Suites hotels', /fairfield inn.*(chillicothe|great barrington|ukiah|west monroe)/i],
+        ['some Residence Inn hotels', /residence inn.*(gulfport|tuscaloosa)/i],
+        ['some SpringHill Suites hotels', /springhill suites.*bridgeport/i],
+        ['some TownePlace Suites hotels', /towneplace suites.*(bangor|laredo|sumter|altoona|bridgeport)/i]
+      ],
+      // The chosen rate's name on the guest-info page sits in this button ("Flexible Rate", "2K Everyday").
+      rateName: '[data-tracking-description="Rate Details Link"]',
+      // Chosen rate names on the guest-info page.
+      rates: [
+        [/corporate|government|\bgov\b|employee|associate/i, 'Corporate, government and employee rates don’t earn Aeroplan points.'],
+        [/package|bonus points|points per day|\b\d+k everyday\b|exclusive.*offer|offer (package|discount)/i,'Marriott Bonvoy offer and package rates don’t earn Aeroplan points. Pick a plain rate, like the Non-Member Flexible Rate.']
+      ],
+      memberRate: /^member\b/i,
+      memberNote: 'You picked a Bonvoy member rate. The eStore excludes member offers, so it’s unclear whether this earns. The Non-Member rate is the safe choice.',
+      pointsBox: /use points/i,
+      pointsNote: 'Rooms paid for or upgraded with Bonvoy points don’t earn Aeroplan points. Untick “Use Points/Awards”.',
+      specialRates: /^special rates$/i,
+      regularRate: /lowest regular rate/i,
+      specialNote: 'Corporate, government and other negotiated rates don’t earn Aeroplan points. Choose “Lowest Regular Rate” under Special Rates.'
+    },
     rules: [
       'Book in the same session you started from the eStore, and accept Marriott’s cookies.',
-      'Corporate, government, employee and other negotiated rates don’t earn.',
-      'Member offer rates, packages, and rooms paid or upgraded with Bonvoy points don’t earn.',
-      'Some all-inclusive properties (mostly Royalton and Planet Hollywood) are excluded.',
+      'Book a regular rate. Corporate, government, employee and other negotiated rates don’t earn.',
+      'Bonvoy member offers and packages, and rooms paid or upgraded with Bonvoy points, don’t earn. The Non-Member rate is the safe choice.',
+      'All Autograph Collection hotels (including Royalton and Planet Hollywood resorts) and a few others, like The Cosmopolitan Las Vegas and The Ritz London, don’t earn.',
+      'Promo codes not listed on the eStore, gift cards, and bookings through Concur don’t earn.',
       'Points come up to 90 days after check-out. Taxes, fees, cancellations and no-shows don’t earn.',
       'If you use an ad blocker, turn it off before you click “Shop and earn”, and keep it off until you’ve checked out. If it blocks the eStore link, don’t click through: turn it off and activate again.'
     ]
