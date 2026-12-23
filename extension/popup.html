@@ -18,14 +18,18 @@
     .more { border: 0; background: none; width: 30px; height: 30px; border-radius: 8px; font-size: 18px; color: var(--faint); line-height: 1; }
     .more:hover { background: var(--bg); color: var(--ink); }
     .menu { position: absolute; right: 10px; top: 46px; z-index: 5; background: #fff; border: 1px solid var(--line); border-radius: 10px;
-      box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; min-width: 200px; width: 280px; }
+      box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; min-width: 200px; width: 312px; }
     .menu[hidden] { display: none; }
     .menu button, .menu a { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px;
       color: var(--ink); text-decoration: none; font-size: 13px; }
     .menu button:hover, .menu a:hover { background: var(--bg); }
     .menu .label { padding: 8px 10px 4px; font-size: 11px; color: var(--faint); }
-    .menu .storegrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 0 4px 4px; }
-    .menu .storegrid a { padding: 6px 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .menu .storegrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 2px; padding: 0 4px 4px; }
+    .menu .storegrid a { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; font-size: 12px; white-space: nowrap; }
+    .menu .storegrid .name { overflow: hidden; text-overflow: ellipsis; }
+    .menu .storegrid .tile { width: 26px; height: 26px; border-radius: 7px; }
+    .menu .storegrid .logo { display: block; width: 16px; height: 16px; }
+    .menu .storegrid .beta { margin-left: 0; }
     .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
     main { padding: 12px 14px 0; }

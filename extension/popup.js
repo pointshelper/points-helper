@@ -465,11 +465,12 @@ function buildMenu() {
   const menu = document.getElementById('menu');
   // replaceChildren prints "null" for an empty slot, so the optional items are filtered out.
   menu.replaceChildren(...[
-    h('div', { className: 'label' }, 'Aeroplan eStore pages'),
+    h('div', { className: 'label' }, 'Supported stores'),
     // Going to an optional store's eStore page without access would miss the landing, so ask first.
-    // A compact grid, A to Z, so the menu stays short as stores are added (0.2.0).
+    // Two columns, A to Z, with logos and the Beta tag (0.2.9, POI-98). The logos ship with the extension: the
+    // browser's own favicon cache only has stores this person has already visited.
     h('div', { className: 'storegrid' }, ...Object.values(STORES).sort((a, b) => a.name.localeCompare(b.name)).map(s => h('a', {
-      href: s.estoreUrl, target: '_blank', textContent: s.name,
+      href: s.estoreUrl, target: '_blank', title: 'Open ' + s.name + ' on the Aeroplan eStore',
       onclick: e => {
         if (!s.optional || allowed.has(s.key)) return;
         e.preventDefault();
@@ -478,7 +479,11 @@ function buildMenu() {
           else chrome.tabs.create({ url: s.estoreUrl });
         });
       }
-    }))),
+    },
+      h('span', { className: 'tile has-logo ' + s.key }, h('img', { className: 'logo', alt: '', src: 'icons/stores/' + s.key + '.png' })),
+      h('span', { className: 'name' }, s.name),
+      betaTag(s)
+    ))),
     h('hr'),
     missingStores().length ? allowAllButton('') : null,
     // Testing tool: only in a locally loaded copy. The Chrome Web Store adds update_url to the manifest, unpacked copies don't have it.

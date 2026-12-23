@@ -573,7 +573,7 @@ const STORES = {
     // Only the store, not support.apple.com, developer.apple.com and the like.
     hostMatch: /^(www|[a-z0-9-]+\.store)\.apple\.com$/,
     site: 'Apple.com',
-    beta: true,
+    // Out of beta in 0.2.9: a real order (2026-12-18) shows "Points pending" on the eStore.
     estoreUrl: ESTORE + '/affiliate-details/apple',
     optional: true,
     origins: ['https://*.apple.com/*'],
