@@ -346,8 +346,20 @@ const STORES = {
     // (free included items are separate child sections). Product pages have the breadcrumb and
     // brand in their HTML, so each is read in the background (checked 2026-11-24).
     cartLines: {
+      line: 'section[data-automation="lineitem-parentproduct"]',
       link: 'section[data-automation="lineitem-parentproduct"] a[data-automation="product-name"]',
       id: /\/(\d{6,})(?:$|[/?#])/
+    },
+    // Marketplace items don't earn. The line under the price reads "Sold and shipped by Best Buy"
+    // ("Vendu et expédié par Best Buy"), or names the seller with a link to /en-ca/seller/<id>
+    // (checked 2026-12-31). The word "Marketplace" alone proves nothing: Best Buy's own items
+    // have it too, in a Quebec disclosure.
+    seller: {
+      start: /^(?:sold|vendu)\b/i,
+      line: /^(?:sold and shipped by|vendu et expédié par)\s*(.+)$/i,
+      link: 'a[href*="/seller/"]',
+      own: /^best\s*buy/i,
+      label: 'Marketplace items'
     },
     // "Brand: Apple" sits in a div inside [class*="modelInformationContainer"] (checked 2026-11-24).
     brandSelector: '[class*="modelInformationContainer"] div',

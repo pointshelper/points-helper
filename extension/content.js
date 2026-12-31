@@ -220,7 +220,37 @@
     return out;
   }
 
+  // Who sells the item, from its "Sold and shipped by …" line (store.seller, Best Buy, POI-99).
+  // Returns the outside seller's name, '' when the store sells it itself, null when it doesn't say.
+  // The first such line counts: the product's own comes before reviews and suggestions.
+  function outsideSeller(scope) {
+    const s = store.seller;
+    if (!s || !scope) return null;
+    const clean = t => (t || '').replace(/\s+/g, ' ').trim();
+    const walker = (scope.ownerDocument || scope).createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!s.start.test(n.data.trim())) continue;
+      let box = n.parentElement;
+      if (!box || box.closest('script, style, noscript, template')) continue;
+      // The name can sit in a sibling or a link, so look a little way up, but never at a whole section.
+      for (let up = 0; box && up < 3; up++, box = box.parentElement) {
+        const text = clean(box.textContent);
+        if (text.length > 200 || !s.start.test(text)) break;
+        const link = box.querySelector(s.link);
+        if (link && clean(link.textContent)) return clean(link.textContent).slice(0, 60);
+        const m = text.match(s.line);
+        if (m) return s.own.test(m[1]) ? '' : m[1].slice(0, 60);
+      }
+    }
+    return null;
+  }
+
   function excludedCategory() {
+    const seller = outsideSeller(document.body);
+    if (seller) {
+      return 'This is a Marketplace item sold by ' + seller + ', not by ' + store.name +
+        '. Marketplace items don’t earn Aeroplan points.';
+    }
     // Pages that never earn, known from the address alone (LEGO gift cards have no breadcrumb).
     const pathHit = (store.excludedPaths || []).find(([, re]) => re.test(location.pathname));
     if (pathHit) return pathHit[2] || pathHit[0] + ' don’t earn Aeroplan points at ' + store.name + '.';
@@ -540,12 +570,18 @@
     const found = new Map();
     for (const a of document.querySelectorAll(store.cartLines.link)) {
       const m = a.pathname.match(store.cartLines.id);
-      if (m && !found.has(m[1])) found.set(m[1], { id: m[1], href: a.pathname, title: cleanTitle(a.innerText) || 'An item' });
+      if (m && !found.has(m[1])) {
+        // The cart line may name the seller itself; the product page is checked either way.
+        const seller = store.cartLines.line ? outsideSeller(a.closest(store.cartLines.line)) : null;
+        found.set(m[1], { id: m[1], href: a.pathname, title: cleanTitle(a.innerText) || 'An item', seller });
+      }
     }
     return [...found.values()];
   }
 
-  function labelForPage(entry) {
+  // s: the outside seller's name from the product page ('' = sold by the store, null = not found).
+  function labelForPage(entry, item) {
+    if (store.seller && ((item && item.seller) || (entry && entry.s))) return store.seller.label;
     if (!entry) return null;
     if (excludedBrandLabel(entry.b)) return excludedBrandLabel(entry.b);
     const hit = entry.c && store.excluded.find(([, re]) => re.test(entry.c));
@@ -559,7 +595,7 @@
       .then(html => {
         const d = new DOMParser().parseFromString(html, 'text/html');
         const cats = readJSON(key, {});
-        cats[item.id] = { c: categoryText(d), b: brandText(d) };
+        cats[item.id] = { c: categoryText(d), b: brandText(d), ...(store.seller ? { s: outsideSeller(d.body) } : {}) };
         writeJSON(key, cats);
       })
       .catch(() => {});
@@ -578,21 +614,23 @@
     if (!items.length) return null;
     const key = 'pointsHelperCats_' + store.key;
     const cats = readJSON(key, {});
-    const missing = items.filter(i => !(i.id in cats));
+    // Items saved before 0.2.10 have no seller yet: read those pages again.
+    const isRead = i => i.id in cats && (!store.seller || 's' in cats[i.id]);
+    const missing = items.filter(i => !isRead(i));
     if (missing.length) {
       (async () => {
         await inBatches(missing, i => fetchProductPage(i, key), 2);
         refresh(true);
       })();
     }
-    const known = items.filter(i => i.id in cats);
+    const known = items.filter(isRead);
     return {
       total: items.length,
       checking: missing.length,
-      unknown: known.filter(i => !cats[i.id].c && !excludedBrandLabel(cats[i.id].b)).length,
+      unknown: known.filter(i => !cats[i.id].c && !labelForPage(cats[i.id], i)).length,
       excluded: known
-        .filter(i => labelForPage(cats[i.id]))
-        .map(i => ({ id: i.id, title: i.title.slice(0, 60), label: labelForPage(cats[i.id]) }))
+        .filter(i => labelForPage(cats[i.id], i))
+        .map(i => ({ id: i.id, title: i.title.slice(0, 60), label: labelForPage(cats[i.id], i) }))
     };
   }
 
@@ -1348,6 +1386,16 @@
       const st = stayCheck(pageType(store, location.pathname, location.search, location.hash));
       const sig = st.bad.join('|') + '#' + st.notes.join('|');
       if (sig !== lastStay) { lastStay = sig; refresh(true); }
+    }, 1500));
+  }
+  // The seller line can load after the page, or change when you go from one product to the next (POI-99).
+  if (store.seller) {
+    let lastSeller = null;
+    timers.push(setInterval(() => {
+      if (document.hidden) return;
+      const onProduct = pageType(store, location.pathname, location.search, location.hash) === 'product';
+      const seller = onProduct ? outsideSeller(document.body) : null;
+      if (seller !== lastSeller) { lastSeller = seller; refresh(true); }
     }, 1500));
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
